@@ -5,6 +5,16 @@ CI (and `dist/build.sh`) does not sign anything. The builds are only
 locally on Apple Silicon). For a release, the app and the plugins are signed
 with a Developer ID and notarized by hand on a Mac.
 
+`dist/tools/sign_macos.sh` runs steps 1–3 (after the prerequisites): it
+downloads the `*-macos_universal.zip` files of a GitHub release, signs and
+notarizes them into `build/release-signed/<tag>/`:
+
+```bash
+dist/tools/sign_macos.sh v26.11.0-rc2   # default tag from dist/lib/versions.sh
+```
+
+The manual steps below are what the script does.
+
 ## Prerequisites (once)
 
 - Xcode or the Command Line Tools (`xcode-select --install`)
