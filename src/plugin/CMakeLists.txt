@@ -99,6 +99,24 @@ if(_clap_formats)
       COMPILE_OPTIONS "-Wall;-Wextra")
   endif()
 
+  # macOS: export only the plugin entry points (like --exclude-libs above).
+  if(APPLE)
+    set(_sl_exports_clap _clap_entry)
+    set(_sl_exports_vst3 _GetPluginFactory _bundleEntry _bundleExit)
+    set(_sl_exports_auv2 _wrapAsAUV2_inst0Factory)
+    foreach(_fmt clap vst3 auv2)
+      if(TARGET ${_name}_${_fmt})
+        set(_list "${CMAKE_CURRENT_BINARY_DIR}/exports_${_fmt}.txt")
+        list(JOIN _sl_exports_${_fmt} "\n" _syms)
+        file(WRITE "${_list}" "${_syms}\n")
+        target_link_options(${_name}_${_fmt} PRIVATE
+          "LINKER:-exported_symbols_list,${_list}")
+        set_property(TARGET ${_name}_${_fmt} APPEND PROPERTY
+          LINK_DEPENDS "${_list}")
+      endif()
+    endforeach()
+  endif()
+
   if(MINGW AND TARGET ${_name}_vst3)
     # clap-wrapper only sets the .vst3 suffix, MinGW would add a lib prefix
     set_target_properties(${_name}_vst3 PROPERTIES PREFIX "")
@@ -124,6 +142,13 @@ if(LV2 IN_LIST SL_PLUGIN_FORMATS)
   sl_enable_warnings(sl_lv2)
   if(_sl_link_private)
     target_link_options(sl_lv2 PRIVATE ${_sl_link_private})
+  elseif(APPLE)
+    # only the LV2 entry point, see the CLAP/VST3/AUv2 export lists
+    set(_list "${CMAKE_CURRENT_BINARY_DIR}/exports_lv2.txt")
+    file(WRITE "${_list}" "_lv2_descriptor\n")
+    target_link_options(sl_lv2 PRIVATE
+      "LINKER:-exported_symbols_list,${_list}")
+    set_property(TARGET sl_lv2 APPEND PROPERTY LINK_DEPENDS "${_list}")
   endif()
   set_target_properties(sl_lv2 PROPERTIES
     PREFIX ""
