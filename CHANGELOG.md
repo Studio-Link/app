@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [v26.11.1-stable] - 2026-12-03
+
+### Fixed
+
+- **Plugin** macOS: Studio Link and Studio Link OnAir plugins loaded
+  together in one DAW (e.g. REAPER) influenced each other. The plugin
+  bundles now export only their entry points, so they no longer share
+  code and state
+
 ## [v26.11.0-stable] - 2026-11-27
 
 ### Added

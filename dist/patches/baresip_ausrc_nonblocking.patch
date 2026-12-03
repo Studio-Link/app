@@ -1,6 +1,6 @@
---- a/src/audio.c	2026-11-14 22:12:10.490975479 +0000
-+++ b/src/audio.c	2026-11-14 22:12:24.250697781 +0000
-@@ -102,10 +102,19 @@
+--- a/src/audio.c
++++ b/src/audio.c
+@@ -103,10 +103,19 @@
  	enum aufmt enc_fmt;           /**< Sample format for encoder       */
  
  	struct {
@@ -21,7 +21,7 @@
  	struct {
  		thrd_t tid;           /**< Audio transmit thread           */
  		RE_ATOMIC bool run;   /**< Audio transmit thread running   */
-@@ -540,10 +549,25 @@
+@@ -567,10 +576,25 @@
  	struct audio *a = arg;
  	struct autx *tx = &a->tx;
  
@@ -51,7 +51,7 @@
  
  	if (fmt != af->fmt) {
  		warning("audio: ausrc format mismatch:"
-@@ -558,9 +582,9 @@
+@@ -585,9 +609,9 @@
  
  	if (aubuf_cur_size(tx->aubuf) >= tx->aubuf_maxsz) {
  
@@ -64,7 +64,7 @@
  
  		debug("audio: tx aubuf overrun (total %llu)\n",
  		      aubuf_overrun);
-@@ -1676,7 +1700,7 @@
+@@ -1772,7 +1796,7 @@
  	sztx = aufmt_sample_size(tx->src_fmt);
  
  	mtx_lock(tx->mtx);
