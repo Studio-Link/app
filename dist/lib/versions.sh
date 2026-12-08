@@ -1,7 +1,7 @@
-vmajor=26; vminor=11; vpatch=1
+vmajor=26; vminor=12; vpatch=0
 vbuild="$(git rev-parse --short HEAD)"
-#release="rc1-${vbuild}"
-release="stable"
+release="rc0-${vbuild}"
+#release="stable"
 baresip="main"
 re="main"
 # 3rdparty release with PortAudio (instead of libsoundio), see
