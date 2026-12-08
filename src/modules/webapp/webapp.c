@@ -28,6 +28,7 @@ static struct tmr tmr;
 #endif
 
 static struct http_sock *httpsock = NULL;
+static uint16_t http_bound_port = 0;
 struct odict *webapp_calls = NULL;
 static char command[100] = {0};
 static bool auto_answer = false;
@@ -501,7 +502,6 @@ static int http_port(void)
 	char file_contents[512];
 	int err = 0;
 	struct conf *conf_obj = NULL;
-	bool persist = true;
 
 	err = conf_path_get(path, sizeof(path));
 	if (err)
@@ -528,18 +528,17 @@ static int http_port(void)
 
 	err = http_listen_exclusive(&httpsock, &srv);
 	if (err && port) {
-		/* port used by another (Studio Link) process: use a new one
-		 * for this process, keep the stored port for the other */
+		/* port used by another (Studio Link) process: use a new one */
 		warning("webapp: port %u is in use (%m), maybe another "
 			"Studio Link process (DAW plugin sandbox?) -- using "
 			"a new port\n", port, err);
 		sa_set_port(&srv, 0);
-		persist = false;
 		err = http_listen_exclusive(&httpsock, &srv);
 	}
 	if (err)
 		goto out;
 	tcp_sock_local_get(http_sock_tcp(httpsock), &listen);
+	http_bound_port = sa_port(&listen);
 
 	re_snprintf(port_string, sizeof(port_string), "%d",
 			sa_port(&listen));
@@ -562,13 +561,17 @@ static int http_port(void)
 			"sl_auto_answer\t%d\n"
 			"sl_provisioning_host\t%s\n",
 			bind, port_string, auto_answer, provisioning_host);
-	if (persist)
-		webapp_write_file(file_contents, filename);
+	webapp_write_file(file_contents, filename);
 
 out:
 	if (conf_obj)
 		mem_deref(conf_obj);
 	return err;
+}
+
+uint16_t webapp_http_port(void)
+{
+	return http_bound_port;
 }
 
 
@@ -623,7 +626,8 @@ static int module_init(void)
 
 out:
 	if (err) {
-		mem_deref(httpsock);
+		httpsock = mem_deref(httpsock);
+		http_bound_port = 0;
 	}
 	return err;
 }
@@ -640,7 +644,8 @@ static int module_close(void)
 	webapp_contacts_close();
 	webapp_options_close();
 	webapp_ws_close();
-	mem_deref(httpsock);
+	httpsock = mem_deref(httpsock);
+	http_bound_port = 0;
 	mem_deref(webapp_calls);
 
 	return 0;

@@ -46,6 +46,7 @@ extern struct odict *webapp_calls;
 
 
 char *webapp_provisioning_host(void);
+uint16_t webapp_http_port(void);
 
 enum sess_chmix {
 	CH_STEREO,

@@ -68,33 +68,8 @@ static void tmr_quit_handler(void *arg)
 void slaudio_record_open_folder(void);
 
 
-/* The web UI port, written by the webapp module to webapp.conf */
-static uint16_t webapp_port(void)
-{
-	char file[512];
-	struct conf *conf = NULL;
-	uint32_t port = 0;
-
-	if (conf_path_get(file, sizeof(file)))
-		return 0;
-
-	if (re_snprintf(file + str_len(file), sizeof(file) - str_len(file),
-#ifdef WIN32
-			"\\webapp.conf"
-#else
-			"/webapp.conf"
-#endif
-			) < 0)
-		return 0;
-
-	if (conf_alloc(&conf, file))
-		return 0;
-
-	(void)conf_get_u32(conf, "sl_port", &port);
-	mem_deref(conf);
-
-	return (uint16_t)port;
-}
+/* webapp module: the web UI port this process really listens on */
+uint16_t webapp_http_port(void);
 #endif
 
 
@@ -285,9 +260,9 @@ int main(int argc, char *argv[])
 		goto out;
 
 #if defined (WIN32)
-	sl_win_tray_set_port(webapp_port());
+	sl_win_tray_set_port(webapp_http_port());
 #elif defined (SL_MACAPP)
-	sl_mac_ready(webapp_port());
+	sl_mac_ready(webapp_http_port());
 #endif
 
 	info("studio link is ready.\n");
