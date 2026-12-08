@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Standalone** The selected audio interface (driver, input, output and
+  input channel) is remembered across restarts
+
+### Fixed
+
+- **Standalone** "Open Studio Link" (tray/macOS) opened the stored port
+  instead of the port the web UI really listens on. A new port is now also
+  saved, so it stays the same on the next start
+
 ## [v26.11.1-stable] - 2026-12-03
 
 ### Fixed
