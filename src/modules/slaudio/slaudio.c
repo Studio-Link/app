@@ -90,6 +90,7 @@ static int slaudio_stop(void);
 static int slaudio_start(void);
 static int slaudio_devices(void);
 static int slaudio_drivers(void);
+static void audio_save(void);
 void webapp_ws_audio_sync(void);
 
 static int16_t *playmix;
@@ -102,6 +103,21 @@ static bool fatal_error = false;
 char error_msg[512] = {0};
 
 static int16_t startup_count = 0;
+
+/*
+ * Last selected audio interface, persisted in audio.json by name (PortAudio
+ * indices change when devices are plugged in or out). It is restored while
+ * there is no explicit selection (-1).
+ */
+static struct {
+	char *driver;
+	char *input;
+	char *output;
+	int first_input_channel;
+} saved;
+
+/* fall back to the defaults instead of the saved devices (fatal_error) */
+static bool skip_saved = false;
 
 /* Protects the session audio state (st_src, st_play, dstmix, run_src,
  * run_play) shared between the PortAudio input callback and the main
@@ -230,6 +246,121 @@ static int pa_reinit(void)
 }
 
 
+static int audio_json_path(char *file, size_t sz)
+{
+	char path[256];
+	int err;
+
+	err = conf_path_get(path, sizeof(path));
+	if (err)
+		return err;
+
+	if (re_snprintf(file, sz, "%s/audio.json", path) < 0)
+		return ENOMEM;
+
+	return 0;
+}
+
+
+static void saved_clear(void)
+{
+	saved.driver = mem_deref(saved.driver);
+	saved.input  = mem_deref(saved.input);
+	saved.output = mem_deref(saved.output);
+	saved.first_input_channel = 0;
+}
+
+
+static void saved_set(char **dst, const char *src)
+{
+	*dst = mem_deref(*dst);
+	if (str_isset(src))
+		(void)str_dup(dst, src);
+}
+
+
+static void audio_load(void)
+{
+	char file[512];
+	struct odict *o = NULL;
+	struct mbuf *mb;
+	uint64_t num = 0;
+
+	saved_clear();
+
+	if (audio_json_path(file, sizeof(file)))
+		return;
+
+	mb = mbuf_alloc(1024);
+	if (!mb)
+		return;
+
+	if (webapp_load_file(mb, file))
+		goto out;
+
+	if (json_decode_odict(&o, DICT_BSIZE, (char *)mb->buf, mb->end,
+			      MAX_LEVELS)) {
+		warning("slaudio: invalid %s\n", file);
+		goto out;
+	}
+
+	saved_set(&saved.driver, odict_string(o, "driver"));
+	saved_set(&saved.input, odict_string(o, "input"));
+	saved_set(&saved.output, odict_string(o, "output"));
+	if (odict_get_number(o, &num, "first_input_channel"))
+		saved.first_input_channel = (int)num;
+
+	info("slaudio: saved interface: %s / in: %s (ch %d) / out: %s\n",
+	     saved.driver, saved.input, saved.first_input_channel,
+	     saved.output);
+
+out:
+	mem_deref(o);
+	mem_deref(mb);
+}
+
+
+/* Main thread: persist the current selection, only if audio is running */
+static void audio_save(void)
+{
+	char file[512];
+	struct odict *o = NULL;
+	const PaHostApiInfo *api;
+	const PaDeviceInfo *din, *dout;
+
+	if (!slaudio)
+		return;
+
+	api  = Pa_GetHostApiInfo(driver);
+	din  = Pa_GetDeviceInfo(input);
+	dout = Pa_GetDeviceInfo(output);
+	if (!api || !din || !dout)
+		return;
+
+	saved_set(&saved.driver, api->name);
+	saved_set(&saved.input, din->name);
+	saved_set(&saved.output, dout->name);
+	saved.first_input_channel = first_input_channel;
+
+	if (audio_json_path(file, sizeof(file)))
+		return;
+
+	if (odict_alloc(&o, DICT_BSIZE))
+		return;
+
+	odict_entry_add(o, "driver", ODICT_STRING, saved.driver);
+	odict_entry_add(o, "input", ODICT_STRING, saved.input);
+	odict_entry_add(o, "output", ODICT_STRING, saved.output);
+	odict_entry_add(o, "first_input_channel", ODICT_INT,
+			(int64_t)saved.first_input_channel);
+
+	if (webapp_write_file_json(o, file))
+		warning("slaudio: could not write %s\n", file);
+
+	mem_deref(o);
+}
+
+
 int slaudio_reset(void)
 {
 	int err;
@@ -252,6 +383,7 @@ int slaudio_reset(void)
 		first_input_channel = 0;
 		sys_msleep(400);
 		fatal_error = false;
+		skip_saved = true;
 	}
 
 	err = pa_reinit();
@@ -259,6 +391,7 @@ int slaudio_reset(void)
 		slaudio_drivers();
 		slaudio_devices();
 	}
+	skip_saved = false;
 	webapp_ws_audio_sync();
 	if (!err)
 		slaudio_start();
@@ -275,6 +408,7 @@ void slaudio_set_driver(int value)
 	first_input_channel = 0;
 	fatal_error = false;
 	slaudio_reset();
+	audio_save();
 }
 
 
@@ -288,6 +422,7 @@ void slaudio_set_input(int value)
 	first_input_channel = 0;
 	fatal_error = false;
 	slaudio_reset();
+	audio_save();
 }
 
 
@@ -296,6 +431,7 @@ void slaudio_set_first_input_channel(int value)
 	first_input_channel = value;
 	fatal_error = false;
 	slaudio_reset();
+	audio_save();
 }
 
 
@@ -304,6 +440,7 @@ void slaudio_set_output(int value)
 	output = value;
 	fatal_error = false;
 	slaudio_reset();
+	audio_save();
 }
 
 
@@ -582,6 +719,19 @@ static int slaudio_drivers(void)
 	if (driver >= count || driver < -1)
 		driver = -1;
 
+	/* saved driver (by name), then the default */
+	if (driver == -1 && str_isset(saved.driver)) {
+		for (PaHostApiIndex i = 0; i < count; i++) {
+			const PaHostApiInfo *api = Pa_GetHostApiInfo(i);
+
+			if (api && api->deviceCount > 0 &&
+			    !str_cmp(api->name, saved.driver)) {
+				driver = i;
+				break;
+			}
+		}
+	}
+
 	if (driver == -1)
 		driver = driver_default();
 
@@ -712,6 +862,28 @@ static bool device_valid(PaDeviceIndex dev, bool in)
 }
 
 
+/* Device of the current driver by name, -1 if not found */
+static PaDeviceIndex device_find(const char *name, bool in)
+{
+	const PaHostApiInfo *api = Pa_GetHostApiInfo(driver);
+
+	if (!api || !str_isset(name))
+		return -1;
+
+	for (int i = 0; i < api->deviceCount; i++) {
+		PaDeviceIndex dev = Pa_HostApiDeviceIndexToDeviceIndex(driver,
+								       i);
+		const PaDeviceInfo *dinfo = Pa_GetDeviceInfo(dev);
+
+		if (dinfo && device_valid(dev, in) &&
+		    !str_cmp(dinfo->name, name))
+			return dev;
+	}
+
+	return -1;
+}
+
+
 /*
  * Usable channel count of a device. PortAudio reports a placeholder of 32
  * channels (PA_CHANNELS_MAX) for the virtual PulseAudio "Default" devices,
@@ -796,6 +968,18 @@ static int slaudio_devices(void)
 	err |= odict_alloc(&array_out, DICT_BSIZE);
 	if (err)
 		goto out;
+
+	/* Saved devices (by name, only for the saved driver) */
+	if (!skip_saved && !str_cmp(api->name, saved.driver)) {
+		bool restore_in = (input == -1);
+
+		if (input == -1)
+			input = device_find(saved.input, true);
+		if (output == -1)
+			output = device_find(saved.output, false);
+		if (restore_in && input != -1)
+			first_input_channel = saved.first_input_channel;
+	}
 
 	/* Fallback to the driver defaults, then to the first device */
 	if (!device_valid(input, true))
@@ -1431,6 +1615,8 @@ static int slaudio_init(void)
 
 	slaudio_record_init();
 
+	audio_load();
+
 	err = pa_reinit();
 	if (!err) {
 		slaudio_drivers();
@@ -1477,6 +1663,7 @@ static int slaudio_close(void)
 	ausrc = mem_deref(ausrc);
 	auplay = mem_deref(auplay);
 	interfaces = mem_deref(interfaces);
+	saved_clear();
 
 	for (le = sessionl.head; le;)
 	{
