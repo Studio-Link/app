@@ -1,5 +1,5 @@
 import audiointerface from "../templates/audiointerface.handlebars";
-import { qs, on, dialog } from "../ui.js";
+import { qs, on, dialog, render } from "../ui.js";
 "use strict";
 var audio_config = {};
 
@@ -28,6 +28,15 @@ window.ws_audio_init = function() {
           "}"
       );
     });
+    on("#hw_input_volume", "change", function() {
+      /* no sync from the server (keeps focus), so keep the config current */
+      audio_config.hw_input_volume = parseInt(this.value);
+      ws_audio.send(
+        '{"command": "hw_input_volume", "id": ' +
+          parseInt(this.value) +
+          "}"
+      );
+    });
     on("#interface_output", "change", function() {
       ws_audio.send(
         '{"command": "output", "id": ' +
@@ -40,7 +49,8 @@ window.ws_audio_init = function() {
   ws_audio.onmessage = function(message) {
     audio_config = JSON.parse(message.data);
     var body = qs(".audiointerface-dialog .dialog-body");
-    if (body) body.innerHTML = audiointerface(audio_config);
+    /* keeps keyboard/screen reader focus on the same control */
+    render(body, audiointerface(audio_config));
     RefreshEventListener();
   };
 

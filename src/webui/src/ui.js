@@ -24,6 +24,7 @@ export function escapeHtml(text) {
  * A button callback returning false keeps the dialog open.
  */
 export function dialog({ title, message, size, buttons = {}, onEscape }) {
+  const opener = document.activeElement;
   const el = document.createElement("div");
   const uid = "dialog-" + Math.random().toString(36).slice(2, 9);
   el.className = "modal fade";
@@ -90,6 +91,10 @@ export function dialog({ title, message, size, buttons = {}, onEscape }) {
   el.addEventListener("hidden.bs.modal", () => {
     modal.dispose();
     el.remove();
+    // Bootstrap returns focus only for data-bs-toggle dialogs: give it back
+    // to the opener, so screen reader users keep their place (WCAG 2.4.3).
+    if (opener && opener.isConnected && typeof opener.focus === "function")
+      opener.focus();
   });
 
   document.body.appendChild(el);

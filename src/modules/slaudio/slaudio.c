@@ -12,6 +12,7 @@
 #include <portaudio.h>
 #include <pa_ringbuffer.h>
 #include "slaudio.h"
+#include "hwgain.h"
 #ifdef WIN32
 #include <windows.h>
 #endif
@@ -80,6 +81,7 @@ static struct auplay *auplay;
 static PaHostApiIndex driver = -1;
 static PaDeviceIndex input = -1;
 static int first_input_channel = 0;
+static int hw_input_volume = -1; /* system input volume 0..100, -1 n/a */
 static PaDeviceIndex output = -1;
 static struct odict *interfaces = NULL;
 struct list sessionl;
@@ -1457,6 +1459,63 @@ static double stream_srate(const PaStreamParameters *in,
 }
 
 
+/* channel arguments for hwgain (per-channel CoreAudio controls) */
+static void hw_channels(int *ch, int *chc)
+{
+	*ch  = first_input_channel == MONO_MIX_ALL ? -1 : first_input_channel;
+	*chc = monorecord ? 1 : 2;
+}
+
+
+/* Main thread: read the system input volume of the running input device
+ * and publish it in the interfaces dict (-1 = not supported) */
+static void hw_volume_update(void)
+{
+	float vol = 0;
+	int ch, chc;
+
+	hw_input_volume = -1;
+
+	if (slaudio && slaudio->instream) {
+		hw_channels(&ch, &chc);
+		if (!hwgain_get(input, slaudio->instream, ch, &vol))
+			hw_input_volume = (int)(vol * 100.0f + 0.5f);
+	}
+
+	if (!interfaces)
+		return;
+
+	odict_entry_del(interfaces, "hw_input_volume");
+	odict_entry_add(interfaces, "hw_input_volume", ODICT_INT,
+			(int64_t)hw_input_volume);
+}
+
+
+void slaudio_set_hw_input_volume(int percent)
+{
+	int ch, chc;
+	int err;
+
+	if (!slaudio || !slaudio->instream) {
+		warning("slaudio: system input volume: audio not running\n");
+		return;
+	}
+
+	percent = MAX(0, MIN(percent, 100));
+	hw_channels(&ch, &chc);
+
+	err = hwgain_set(input, slaudio->instream, ch, chc,
+			 (float)percent / 100.0f);
+	if (err)
+		warning("slaudio: set system input volume %d%% failed (%m)\n",
+			percent, err);
+
+	hw_volume_update();
+	info("slaudio: system input volume set %d%%, now %d%%\n", percent,
+	     hw_input_volume);
+}
+
+
 static int open_stream(PaStream **stream, const PaStreamParameters *in,
 		const PaStreamParameters *out, double srate,
 		PaStreamCallback *cb)
@@ -1553,6 +1612,15 @@ static int slaudio_start(void)
 	}
 
 	info("slaudio/start: success\n");
+
+	hw_volume_update();
+	if (hw_input_volume < 0)
+		info("slaudio/start: system input volume: not supported\n");
+	else
+		info("slaudio/start: system input volume: %d%%\n",
+		     hw_input_volume);
+	webapp_ws_audio_sync();
+
 	return 0;
 
 err_out:

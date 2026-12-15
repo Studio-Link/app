@@ -56,6 +56,12 @@ void webapp_ws_audio(const struct websock_hdr *hdr,
 		goto out;
 	}
 
+	if (!str_cmp(odict_entry_str(e), "hw_input_volume")) {
+		e = odict_lookup(cmd, "id");
+		slaudio_set_hw_input_volume(odict_entry_int(e));
+		goto out;
+	}
+
 	if (!str_cmp(odict_entry_str(e), "output")) {
 		e = odict_lookup(cmd, "id");
 		slaudio_set_output(odict_entry_int(e));

@@ -32,6 +32,14 @@
 				{{/each}}
 				</select>
 			</div>
+			{{#if (hwvol_supported this.hw_input_volume)}}
+			<div class="mb-3">
+				<label for="hw_input_volume">Input Volume (System)</label>
+				<select id="hw_input_volume" class="form-select">
+					{{hwvol_options this.hw_input_volume}}
+				</select>
+			</div>
+			{{/if}}
 			<div class="mb-3">
 				<label for="interface_output">Output</label>
 				<select id="interface_output" class="form-select">

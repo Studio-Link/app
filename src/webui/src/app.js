@@ -27,6 +27,26 @@ Handlebars.registerHelper("myselect", function(channel, index, options) {
   if (channel == index) return "selected";
 });
 
+Handlebars.registerHelper("hwvol_supported", function(value) {
+  return typeof value === "number" && value >= 0;
+});
+
+/* system input volume: 0..100 % in 10 % steps, plus the current value */
+Handlebars.registerHelper("hwvol_options", function(value) {
+  var steps = [];
+  for (var v = 0; v <= 100; v += 10) steps.push(v);
+  if (steps.indexOf(value) < 0) {
+    steps.push(value);
+    steps.sort(function(a, b) { return a - b; });
+  }
+  var html = "";
+  steps.forEach(function(v) {
+    html += '<option value="' + v + '"' + (v === value ? " selected" : "") +
+      ">" + v + " %</option>";
+  });
+  return new Handlebars.SafeString(html);
+});
+
 Handlebars.registerHelper("capitalize", function(str) {
   if (typeof str !== "string") return "";
   return str.charAt(0).toUpperCase() + str.slice(1);

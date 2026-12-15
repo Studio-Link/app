@@ -200,5 +200,6 @@ int slaudio_reset(void);
 void slaudio_set_driver(int value);
 void slaudio_set_input(int value);
 void slaudio_set_first_input_channel(int value);
+void slaudio_set_hw_input_volume(int percent);
 void slaudio_set_output(int value);
 
