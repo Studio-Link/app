@@ -6,12 +6,22 @@
 
 - **Standalone** The selected audio interface (driver, input, output and
   input channel) is remembered across restarts
+- **Standalone** System input volume (hardware gain) of the selected input
+  device can be set in the audio interface dialog (macOS, Windows and
+  Linux/PulseAudio). The option is hidden if the device does not support it
 
 ### Fixed
 
 - **Standalone** "Open Studio Link" (tray/macOS) opened the stored port
   instead of the port the web UI really listens on. A new port is now also
   saved, so it stays the same on the next start
+- **Standalone** Audio interface selection could jump to a different
+  device after re-initializing audio (e.g. after connecting or removing a
+  device), because the device order can change. The selected driver, input
+  and output are now restored by name
+- **WebUI** Keyboard and screen reader focus is kept: closing a dialog
+  returns focus to the control that opened it, and audio interface updates
+  no longer reset the focus
 
 ## [v26.11.1-stable] - 2026-12-03
 
