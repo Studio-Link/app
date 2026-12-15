@@ -87,6 +87,8 @@ static SRC_STATE *src_state_in;
 static SRC_STATE *src_state_out;
 
 static int slaudio_stop(void);
+static bool device_valid(PaDeviceIndex dev, bool in);
+static PaDeviceIndex device_find(const char *name, bool in);
 static int slaudio_start(void);
 static int slaudio_devices(void);
 static int slaudio_drivers(void);
@@ -361,8 +363,82 @@ static void audio_save(void)
 }
 
 
+/*
+ * PortAudio indices are only valid until Pa_Terminate(): the device list can
+ * be enumerated in a different order (or with more/fewer devices) after
+ * pa_reinit(), so the current selection is carried over by name.
+ */
+struct selection {
+	char *driver;
+	char *input;
+	char *output;
+};
+
+
+static void selection_remember(struct selection *sel)
+{
+	const PaHostApiInfo *api;
+	const PaDeviceInfo *dinfo;
+
+	memset(sel, 0, sizeof(*sel));
+
+	if (!pa_initialized || driver < 0 || driver >= Pa_GetHostApiCount())
+		return;
+
+	api = Pa_GetHostApiInfo(driver);
+	if (!api)
+		return;
+
+	(void)str_dup(&sel->driver, api->name);
+
+	if (device_valid(input, true)) {
+		dinfo = Pa_GetDeviceInfo(input);
+		(void)str_dup(&sel->input, dinfo->name);
+	}
+
+	if (device_valid(output, false)) {
+		dinfo = Pa_GetDeviceInfo(output);
+		(void)str_dup(&sel->output, dinfo->name);
+	}
+}
+
+
+static void selection_restore(struct selection *sel)
+{
+	PaHostApiIndex count = Pa_GetHostApiCount();
+
+	if (!sel->driver)
+		goto out;
+
+	driver = -1;
+	for (PaHostApiIndex i = 0; i < count; i++) {
+		const PaHostApiInfo *api = Pa_GetHostApiInfo(i);
+
+		if (api && !str_cmp(api->name, sel->driver)) {
+			driver = i;
+			break;
+		}
+	}
+
+	/* -1 if gone: falls back to the saved/default device */
+	if (sel->input)
+		input = device_find(sel->input, true);
+	if (sel->output)
+		output = device_find(sel->output, false);
+
+	info("slaudio: selection after re-init: driver %d, in %d, out %d\n",
+	     driver, input, output);
+
+out:
+	sel->driver = mem_deref(sel->driver);
+	sel->input  = mem_deref(sel->input);
+	sel->output = mem_deref(sel->output);
+}
+
+
 int slaudio_reset(void)
 {
+	struct selection sel;
 	int err;
 
 	if (interfaces)
@@ -386,7 +462,17 @@ int slaudio_reset(void)
 		skip_saved = true;
 	}
 
+	selection_remember(&sel);
 	err = pa_reinit();
+	if (err) {
+		/* nothing to resolve against, just release the names */
+		mem_deref(sel.driver);
+		mem_deref(sel.input);
+		mem_deref(sel.output);
+	}
+	else {
+		selection_restore(&sel);
+	}
 	if (!err) {
 		slaudio_drivers();
 		slaudio_devices();
