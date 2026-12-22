@@ -44,6 +44,13 @@ window.ws_audio_init = function() {
           "}"
       );
     });
+    on("#buffer_ms", "change", function() {
+      ws_audio.send(
+        '{"command": "buffer_ms", "id": ' +
+          parseInt(this.value) +
+          "}"
+      );
+    });
   }
 
   ws_audio.onmessage = function(message) {

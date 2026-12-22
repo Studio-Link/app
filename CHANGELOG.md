@@ -9,6 +9,9 @@
 - **Standalone** System input volume (hardware gain) of the selected input
   device can be set in the audio interface dialog (macOS, Windows and
   Linux/PulseAudio). The option is hidden if the device does not support it
+- **Standalone** Buffer size (10, 20 or 40 ms) of the audio interface can be
+  selected in the audio interface dialog. Larger buffers can help against
+  audio dropouts, but add latency. The default is now 20 ms (was 10 ms)
 
 ### Fixed
 

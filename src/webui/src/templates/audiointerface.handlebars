@@ -48,6 +48,14 @@
 					{{/each}}
 				</select>
 			</div>
+			<div class="mb-3">
+				<label for="buffer_ms">Buffer Size</label>
+				<select id="buffer_ms" class="form-select">
+					<option {{myselect this.buffer_ms 10}} value="10">10 ms (low latency)</option>
+					<option {{myselect this.buffer_ms 20}} value="20">20 ms (default)</option>
+					<option {{myselect this.buffer_ms 40}} value="40">40 ms (try this for audio dropouts)</option>
+				</select>
+			</div>
 			<div class="sl-error" role="alert">{{this.error_msg}}</div>
 		</form>
 	</div>

@@ -19,6 +19,7 @@ void slaudio_set_input(int value);
 void slaudio_set_first_input_channel(int value);
 void slaudio_set_hw_input_volume(int percent);
 void slaudio_set_output(int value);
+void slaudio_set_buffer(int value);
 int slaudio_reset(void);
 
 /* record.c */

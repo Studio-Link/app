@@ -23,6 +23,8 @@
 #define FLOAT_FRAME_BYTES 8 /* sizeof(float) * 2ch */
 #define RING_FRAMES 16384 /* power of 2, ~340ms @ 48kHz */
 #define BUFFER_MS 10 /* PortAudio callback buffer size */
+#define BUFFER_DEFAULT_MS 20 /* default device buffer size */
+#define CALL_BUFFER_MARGIN 20 /* call buffer above the device buffer [ms] */
 #define MONO_MIX_ALL 99 /* first_input_channel: mix all inputs to mono */
 #define MAX_IN_CHANNELS 64
 
@@ -83,6 +85,13 @@ static PaDeviceIndex input = -1;
 static int first_input_channel = 0;
 static int hw_input_volume = -1; /* system input volume 0..100, -1 n/a */
 static PaDeviceIndex output = -1;
+
+/* Selectable device (host) buffer sizes. Multiples of BUFFER_MS: PortAudio
+ * splits a larger device buffer into BUFFER_MS callbacks */
+static const int buffer_sizes[] = {BUFFER_MS, 20, 40};
+static int buffer_ms = BUFFER_DEFAULT_MS;
+static uint32_t call_buffer_min; /* configured audio_buffer minimum [ms] */
+
 static struct odict *interfaces = NULL;
 struct list sessionl;
 static SRC_STATE *src_state_in;
@@ -283,6 +292,34 @@ static void saved_set(char **dst, const char *src)
 }
 
 
+static bool buffer_valid(int ms)
+{
+	for (size_t i = 0; i < RE_ARRAY_SIZE(buffer_sizes); i++) {
+		if (buffer_sizes[i] == ms)
+			return true;
+	}
+
+	return false;
+}
+
+
+/* The device buffer is read in one burst, so the receive buffer of a call
+ * has to hold more than that. Used by new calls only */
+static void call_buffer_update(void)
+{
+	struct config *cfg = conf_config();
+	uint32_t min = call_buffer_min;
+
+	if (!cfg)
+		return;
+
+	if (buffer_ms > BUFFER_MS)
+		min = MAX(min, (uint32_t)buffer_ms + CALL_BUFFER_MARGIN);
+
+	cfg->audio.buffer.min = MIN(min, cfg->audio.buffer.max);
+}
+
+
 static void audio_load(void)
 {
 	char file[512];
@@ -313,6 +350,8 @@ static void audio_load(void)
 	saved_set(&saved.output, odict_string(o, "output"));
 	if (odict_get_number(o, &num, "first_input_channel"))
 		saved.first_input_channel = (int)num;
+	if (odict_get_number(o, &num, "buffer_ms") && buffer_valid((int)num))
+		buffer_ms = (int)num;
 
 	info("slaudio: saved interface: %s / in: %s (ch %d) / out: %s\n",
 	     saved.driver, saved.input, saved.first_input_channel,
@@ -357,6 +396,7 @@ static void audio_save(void)
 	odict_entry_add(o, "output", ODICT_STRING, saved.output);
 	odict_entry_add(o, "first_input_channel", ODICT_INT,
 			(int64_t)saved.first_input_channel);
+	odict_entry_add(o, "buffer_ms", ODICT_INT, (int64_t)buffer_ms);
 
 	if (webapp_write_file_json(o, file))
 		warning("slaudio: could not write %s\n", file);
@@ -526,6 +566,21 @@ void slaudio_set_first_input_channel(int value)
 void slaudio_set_output(int value)
 {
 	output = value;
+	fatal_error = false;
+	slaudio_reset();
+	audio_save();
+}
+
+
+void slaudio_set_buffer(int value)
+{
+	if (!buffer_valid(value)) {
+		warning("slaudio: invalid buffer size %d ms\n", value);
+		return;
+	}
+
+	buffer_ms = value;
+	call_buffer_update();
 	fatal_error = false;
 	slaudio_reset();
 	audio_save();
@@ -1042,6 +1097,9 @@ static int slaudio_devices(void)
 	struct odict *array_out = NULL;
 	const PaHostApiInfo *api;
 
+	odict_entry_add(interfaces, "buffer_ms", ODICT_INT,
+			(int64_t)buffer_ms);
+
 	err = slaudio_construct();
 	if (err)
 		return err;
@@ -1541,6 +1599,10 @@ static int slaudio_start(void)
 	PaError perr;
 	PaStreamParameters in_prm, out_prm;
 	const PaDeviceInfo *dev_in, *dev_out;
+	const PaStreamInfo *info_in, *info_out;
+	/* The callback size stays at BUFFER_MS, only the device buffer grows.
+	 * The low latency defaults already include the first BUFFER_MS */
+	const double extra = (buffer_ms - BUFFER_MS) / 1000.0;
 
 	if (!slaudio) {
 		err = EINVAL;
@@ -1572,13 +1634,13 @@ static int slaudio_start(void)
 	in_prm.device = input;
 	in_prm.channelCount = slaudio->in_channels;
 	in_prm.sampleFormat = paFloat32;
-	in_prm.suggestedLatency = dev_in->defaultLowInputLatency;
+	in_prm.suggestedLatency = dev_in->defaultLowInputLatency + extra;
 
 	memset(&out_prm, 0, sizeof(out_prm));
 	out_prm.device = output;
 	out_prm.channelCount = slaudio->out_channels;
 	out_prm.sampleFormat = paFloat32;
-	out_prm.suggestedLatency = dev_out->defaultLowOutputLatency;
+	out_prm.suggestedLatency = dev_out->defaultLowOutputLatency + extra;
 
 	slaudio->in_srate = stream_srate(&in_prm, NULL,
 					 dev_in->defaultSampleRate);
@@ -1598,6 +1660,13 @@ static int slaudio_start(void)
 	info("slaudio/start: in: %dhz (%dch) out: %dhz (%dch)\n",
 			(int)slaudio->in_srate, slaudio->in_channels,
 			(int)slaudio->out_srate, slaudio->out_channels);
+
+	info_in  = Pa_GetStreamInfo(slaudio->instream);
+	info_out = Pa_GetStreamInfo(slaudio->outstream);
+	info("slaudio/start: buffer: %d ms, latency in: %.1f ms "
+	     "out: %.1f ms\n", buffer_ms,
+	     info_in ? info_in->inputLatency * 1000 : 0.0,
+	     info_out ? info_out->outputLatency * 1000 : 0.0);
 
 	slaudio->ring_primed = false;
 
@@ -1770,6 +1839,10 @@ static int slaudio_init(void)
 	slaudio_record_init();
 
 	audio_load();
+
+	if (conf_config())
+		call_buffer_min = conf_config()->audio.buffer.min;
+	call_buffer_update();
 
 	err = pa_reinit();
 	if (!err) {
