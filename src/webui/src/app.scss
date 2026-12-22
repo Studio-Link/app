@@ -336,6 +336,10 @@ label,
 	}
 }
 
+.sl-track-incoming {
+	outline: 2px solid $success;
+}
+
 .sl-track-head {
 	display: flex;
 	align-items: center;

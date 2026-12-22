@@ -9,12 +9,6 @@ export function on(sel, event, handler) {
   qsa(sel).forEach((el) => el.addEventListener(event, handler));
 }
 
-export function escapeHtml(text) {
-  const div = document.createElement("div");
-  div.textContent = text;
-  return div.innerHTML;
-}
-
 /* Dialogs ---------------------------------------------------------------- */
 
 /*
@@ -106,23 +100,13 @@ export function alert({ message, size }) {
   return dialog({ message, size, buttons: { ok: { label: "OK" } } });
 }
 
-export function confirm(message, callback) {
-  return dialog({
-    message: escapeHtml(message),
-    onEscape: () => callback(false),
-    buttons: {
-      cancel: { label: "Cancel", callback: () => callback(false) },
-      confirm: { label: "OK", callback: () => callback(true) },
-    },
-  });
-}
-
-// Hide every open dialog without running any callbacks (bootbox.hideAll()).
-export function hideAll() {
-  qsa(".modal").forEach((el) => {
-    const modal = Modal.getInstance(el);
-    if (modal) modal.hide();
-  });
+// Hide a dialog without running any callbacks.
+export function hideDialog(el) {
+  const modal = Modal.getInstance(el);
+  if (!modal) return;
+  // Bootstrap ignores hide() while the dialog is still fading in
+  el.addEventListener("shown.bs.modal", () => modal.hide(), { once: true });
+  modal.hide();
 }
 
 /* Notifications ---------------------------------------------------------- */
@@ -135,7 +119,9 @@ const notifyClasses = {
 };
 
 // $.notify(text, className) replacement using Bootstrap toasts.
-export function notify(text, type = "error") {
+// link ({ href, label }) is shown behind the text, a sticky toast stays until
+// it is closed. Returns a function that closes the toast.
+export function notify(text, type = "error", { link, sticky } = {}) {
   let container = qs("#toast-container");
   if (!container) {
     container = document.createElement("div");
@@ -154,11 +140,25 @@ export function notify(text, type = "error") {
       <button type="button" class="btn-close me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
     </div>`;
   qs(".toast-body", el).textContent = text;
+  if (link) {
+    const a = document.createElement("a");
+    a.href = link.href;
+    a.className = "text-reset ms-2";
+    a.textContent = link.label;
+    qs(".toast-body", el).append(a);
+  }
   el.addEventListener("hidden.bs.toast", () => el.remove());
 
   container.prepend(el);
   // Errors stay until closed, so there is time to read them (WCAG 2.2.1).
-  new Toast(el, { autohide: type !== "error", delay: 10000 }).show();
+  const toast = new Toast(el, {
+    autohide: type !== "error" && !sticky,
+    delay: 10000,
+  });
+  toast.show();
+  return () => {
+    if (el.isConnected) toast.hide();
+  };
 }
 
 /* Forms ------------------------------------------------------------------ */

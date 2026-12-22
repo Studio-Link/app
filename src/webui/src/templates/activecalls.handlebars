@@ -1,5 +1,5 @@
 {{#each this}}
-<section class="sl-track" style="order: {{track}}" aria-labelledby="track-title{{@key}}">
+<section class="sl-track{{#ifeq state "Incoming"}} sl-track-incoming{{/ifeq}}" id="track{{@key}}" style="order: {{track}}" aria-labelledby="track-title{{@key}}">
     <div class="sl-track-head">
         <h2 class="sl-track-heading" id="track-title{{@key}}">
             <span class="sl-track-no"><span class="visually-hidden">Track </span>{{trackno track}}</span>
@@ -79,8 +79,13 @@
     {{/if}}
     <div class="d-flex gap-2 mt-3">
         <button type="button" aria-label="Channel mix: {{chmix}}" data-key="{{@key}}" class="btn btn-secondary btn-sm chmix">{{chmix}}</button>
-        <button type="button" data-key="{{@key}}" class="btn btn-danger btn-sm hangup ms-auto">
-            <i class="fas fa-phone-slash" aria-hidden="true"></i> Hang up<span class="visually-hidden"> {{mysip peer}}</span>
+        {{#ifeq state "Incoming"}}
+        <button type="button" data-key="{{@key}}" class="btn btn-success btn-sm accept ms-auto">
+            <i class="fas fa-phone" aria-hidden="true"></i> Accept<span class="visually-hidden"> {{mysip peer}}</span>
+        </button>
+        {{/ifeq}}
+        <button type="button" data-key="{{@key}}" class="btn btn-danger btn-sm hangup{{#ifeq state "Incoming"}}{{else}} ms-auto{{/ifeq}}">
+            <i class="fas fa-phone-slash" aria-hidden="true"></i> {{#ifeq state "Incoming"}}Decline{{else}}Hang up{{/ifeq}}<span class="visually-hidden"> {{mysip peer}}</span>
         </button>
     </div>
 </section>

@@ -3,7 +3,7 @@ import keyboard from "../templates/keyboard.handlebars";
 import activecalls from "../templates/activecalls.handlebars";
 import idletracks from "../templates/idletracks.handlebars";
 import { Dropdown } from "bootstrap";
-import { qs, on, render, onEnter, dialog, confirm, hideAll, notify, serializeForm, validateForm } from "../ui.js";
+import { qs, on, render, onEnter, dialog, hideDialog, notify, serializeForm, validateForm } from "../ui.js";
 'use strict';
 
 var ws_calls_dropdown_open = 0;
@@ -176,6 +176,51 @@ function netstatus_update(t) {
 	}
 }
 
+/* Open dialogs and toasts that belong to a call: { key, incoming, close } */
+var call_popups = [];
+
+/* Close the popups of calls that are gone, and the toasts of calls that are
+ * not ringing anymore */
+function call_popups_update(calls) {
+	call_popups = call_popups.filter(function(p) {
+		const call = calls[p.key];
+
+		if (call && (!p.incoming || call.state == "Incoming"))
+			return true;
+
+		p.close();
+		return false;
+	});
+}
+
+/* Contact name or Studio Link ID of a caller */
+function caller_name(uri) {
+	const match = uri.match(/sip:(.+@studio\.link)/);
+	if (!match)
+		return uri;
+
+	const contact = Object.values(window.ws_contacts_list || {})
+		.find((c) => c.sip == match[1]);
+
+	return contact ? contact.name : match[1];
+}
+
+/* Show the card of a ringing call, but never interrupt the user while a
+ * dialog is open or a form field is used (the toast links to the tracks) */
+function show_incoming(key) {
+	const active = document.activeElement;
+
+	if (qs(".modal") || (active && active.matches("input, textarea, select")))
+		return;
+
+	if (qs("#view-tracks").hidden)
+		location.hash = "#tracks";
+
+	const card = qs("#track" + key);
+	if (card)
+		card.scrollIntoView({ block: "nearest" });
+}
+
 window.ws_calls_init = function() {
 
 	function RefreshEventListener() {
@@ -214,6 +259,13 @@ window.ws_calls_init = function() {
 				this.dataset.key+'"}');
 		});
 
+		on(".accept", "click", function() {
+			ws_calls.send(JSON.stringify({
+				command: "accept",
+				key: this.dataset.key
+			}));
+		});
+
 		on(".chmix", "click", function() {
 			ws_calls.send('{"command": "chmix", "key": "'+
 				this.dataset.key+'"}');
@@ -227,7 +279,7 @@ window.ws_calls_init = function() {
 
 		on(".keyboard", "click", function() {
 			var call = this.dataset.key;
-			dialog({
+			var el = dialog({
 				title: "DTMF Keyboard",
 				message: keyboard(),
 				buttons: {
@@ -240,6 +292,11 @@ window.ws_calls_init = function() {
 				}
 			}
 			);
+			call_popups.push({
+				key: call,
+				incoming: false,
+				close: () => hideDialog(el)
+			});
 			on(".btn-dtmf", "click", function() {
 				ws_calls.send('{"command": "dtmf", "tone": "'+
 					this.textContent.trim() +'", "key": "'+ call +'"}');
@@ -301,22 +358,21 @@ window.ws_calls_init = function() {
 		var msg = JSON.parse(message.data);
 		var established_calls = false;
 		if (msg.callback == "INCOMING") {
-			notify("INCOMING Call", "success");
+			call_popups.push({
+				key: msg.key,
+				incoming: true,
+				close: notify("Incoming call from " +
+					caller_name(msg.peeruri), "success", {
+					link: { href: "#tracks", label: "Show" },
+					sticky: true
+				})
+			});
 			ws_calls_notification(msg.peeruri);
-			confirm("Incoming call from '" + msg.peeruri  + "', accept?", 
-					function(result) {
-						if (result) {
-							ws_calls.send('{"command": "accept", "key": "'+
-								msg.key+'"}');
-						} else {
-							ws_calls.send('{"command": "hangup", "key": "'+
-								msg.key+'"}');
-						}
-					});
+			show_incoming(msg.key);
 
 		} else if (msg.callback == "CLOSED") {
 
-			hideAll();
+			/* its popups are closed with the next calls list */
 			notify(msg.message ? "Call closed: " + msg.message : "Call closed", "warn");
 
 		} else if (msg.callback == "STATS") {
@@ -331,6 +387,7 @@ window.ws_calls_init = function() {
 			idletracks_update();
 
 		} else {
+            call_popups_update(msg);
             for (var key in msg) {
                 /* plugin: ch is the playback slot (sess->ch + 1), the
                  * input of the plugin instance is the slot before */

@@ -17,6 +17,8 @@
 
 - **WebUI** Inter replaces Roboto Mono as font. Counters and statistics use
   fixed width digits
+- **WebUI** Incoming calls are accepted or declined on their track card instead
+  of a dialog, so running calls can still be controlled while it rings
 
 ### Fixed
 
@@ -35,6 +37,8 @@
   and recording mixed up, or no recording at all while streaming)
 - **Standalone** Stopping a live stream that was disconnected could hang up a
   guest
+- **WebUI** A closed call no longer closes the dialogs of other calls, which
+  made other ringing calls impossible to accept
 
 ### Security
 
