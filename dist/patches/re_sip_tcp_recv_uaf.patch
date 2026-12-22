@@ -1,6 +1,6 @@
 --- a/src/sip/transp.c
 +++ b/src/sip/transp.c
-@@ -466,6 +466,10 @@
+@@ -469,6 +469,10 @@
  	size_t pos;
  	int err = 0;
  
@@ -11,7 +11,7 @@
  	if (conn->mb) {
  		pos = conn->mb->pos;
  
-@@ -562,6 +566,10 @@
+@@ -565,6 +569,10 @@
  		sip_recv(conn->sip, msg, 0);
  		mem_deref(msg);
  
@@ -22,15 +22,10 @@
  		if (end <= conn->mb->end) {
  			conn->mb = mem_deref(conn->mb);
  			break;
-@@ -583,10 +591,12 @@
- 	}
- 
+@@ -588,6 +596,8 @@
   out:
--	if (err) {
-+	if (err && conn->he.list) {
+ 	if (err)
  		conn_close(conn, err);
- 		mem_deref(conn);
- 	}
 +
 +	mem_deref(conn);
  }
