@@ -28,6 +28,8 @@ static struct {
 	once_flag once;
 	mtx_t lock;       /* serializes init/close, guards the fields below */
 	cnd_t ready_cnd;
+	cnd_t idle_cnd;   /* signaled if busy is cleared */
+	bool busy;        /* a start or stop is in progress (waits unlocked) */
 	unsigned refs;
 	bool running;     /* thread is started and not joined yet */
 	bool ready;       /* init sequence finished (see err) */
@@ -44,6 +46,7 @@ static void once_init(void)
 {
 	mtx_init(&sl.lock, mtx_plain);
 	cnd_init(&sl.ready_cnd);
+	cnd_init(&sl.idle_cnd);
 }
 
 
@@ -184,6 +187,26 @@ static int plugin_thread(void *arg)
 }
 
 
+/*
+ * The lock is released while waiting for the thread, so busy keeps other
+ * host threads from starting or stopping it meanwhile. sl.lock must be held.
+ */
+static void busy_begin(void)
+{
+	while (sl.busy)
+		cnd_wait(&sl.idle_cnd, &sl.lock);
+
+	sl.busy = true;
+}
+
+
+static void busy_end(void)
+{
+	sl.busy = false;
+	cnd_broadcast(&sl.idle_cnd);
+}
+
+
 /* sl.lock must be held */
 static void thread_stop(void)
 {
@@ -218,6 +241,7 @@ int sl_plugin_init(void)
 	call_once(&sl.once, once_init);
 
 	mtx_lock(&sl.lock);
+	busy_begin();
 
 	if (sl.refs) {
 		++sl.refs;
@@ -248,6 +272,7 @@ int sl_plugin_init(void)
 	sl.refs = 1;
 
  out:
+	busy_end();
 	mtx_unlock(&sl.lock);
 
 	return err;
@@ -296,6 +321,7 @@ void sl_plugin_close(void)
 	call_once(&sl.once, once_init);
 
 	mtx_lock(&sl.lock);
+	busy_begin();
 
 	if (!sl.refs)
 		goto out;
@@ -306,5 +332,6 @@ void sl_plugin_close(void)
 	thread_stop();
 
  out:
+	busy_end();
 	mtx_unlock(&sl.lock);
 }

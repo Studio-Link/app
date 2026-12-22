@@ -40,6 +40,8 @@
 - **WebUI** A closed call no longer closes the dialogs of other calls, which
   made other ringing calls impossible to accept
 - **WebUI** Shortcuts like Cmd+M or Ctrl+M no longer toggle mute
+- **Plugin** Crash or hang if the DAW adds and removes plugin instances at the
+  same time from different threads
 
 ### Security
 
