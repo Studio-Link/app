@@ -265,6 +265,8 @@ window.ws_options_init = function() {
   document.onkeydown = function(e) {
     //"shortcut: m"
     if (e.keyCode == 77) {
+      // e.g. Cmd+M minimizes the window on macOS
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
       // don't toggle mute while typing into a text field
       if (e.target.closest("input, textarea, select, [contenteditable]")) return;
       if (mute) {

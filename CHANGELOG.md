@@ -39,6 +39,7 @@
   guest
 - **WebUI** A closed call no longer closes the dialogs of other calls, which
   made other ringing calls impossible to accept
+- **WebUI** Shortcuts like Cmd+M or Ctrl+M no longer toggle mute
 
 ### Security
 
