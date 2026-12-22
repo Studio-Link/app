@@ -19,6 +19,9 @@
   fixed width digits
 - **WebUI** Incoming calls are accepted or declined on their track card instead
   of a dialog, so running calls can still be controlled while it rings
+- **Build** re and baresip are pinned to a commit (reproducible releases)
+- **Build** Update 3rdparty libraries: OpenSSL 3.5.10 (security fixes),
+  Opus 1.6.1 and PortAudio (ALSA and PulseAudio fixes)
 
 ### Fixed
 
