@@ -30,6 +30,9 @@
 - **WebUI** Keyboard and screen reader focus is kept: closing a dialog
   returns focus to the control that opened it, and audio interface updates
   no longer reset the focus
+- **Standalone** If several calls were ringing and not answered in order, the
+  audio of a call could end up on the track of another call (volume, level
+  and recording mixed up, or no recording at all while streaming)
 
 ### Security
 

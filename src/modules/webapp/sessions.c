@@ -12,6 +12,24 @@ static struct tmr tmr_buffer_report;
 static bool streaming = false;
 struct list* sl_sessions(void);
 
+/*
+ * The audio module picks the session of an audio source/player by this device
+ * name (track number or "stream"), the audio starts later (answer/progress)
+ */
+static void session_set_device(const struct session *sess, struct call *call)
+{
+	char dev[16];
+
+	if (sess->stream)
+		str_ncpy(dev, "stream", sizeof(dev));
+	else
+		re_snprintf(dev, sizeof(dev), "%u", sess->track);
+
+	if (audio_set_devicename(call_audio(call), dev, dev))
+		warning("webapp: could not set track device %s\n", dev);
+}
+
+
 static void stream_check(void *arg)
 {
 	struct session *sess = arg;
@@ -24,6 +42,8 @@ static void stream_check(void *arg)
 					"stream@studio.link");
 		if (err)
 			webapp_call_error("stream@studio.link", err);
+		else
+			session_set_device(sess, sess->call);
 	}
 }
 
@@ -290,6 +310,7 @@ unsigned webapp_call_update_track(struct call *call, char *state,
 			if (sess->stream) {
 				sess->call = call;
 				streaming = true;
+				session_set_device(sess, call);
 				return sess->track;
 			}
 		}
@@ -316,20 +337,9 @@ unsigned webapp_call_update_track(struct call *call, char *state,
 
 		if (new && (!want || sess->track == want) &&
 		    session_usable(sess)) {
-#ifdef SLPLUGIN
-			char dev[8];
-#endif
 			sess->call = call;
 			sess->chmix = CH_STEREO;
-#ifdef SLPLUGIN
-			/* the effect module picks the session of an audio
-			 * source/player by this device name (track number),
-			 * the audio starts after this (answer/progress) */
-			re_snprintf(dev, sizeof(dev), "%u", sess->track);
-			if (audio_set_devicename(call_audio(call), dev, dev))
-				warning("webapp: could not set track device "
-					"%s\n", dev);
-#endif
+			session_set_device(sess, call);
 		}
 
 		if (sess->call != call)

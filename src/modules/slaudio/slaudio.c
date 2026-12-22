@@ -687,15 +687,52 @@ static void auplay_destructor(void *arg)
 }
 
 
+/*
+ * Find the session for a new audio source/player. The webapp sets the track
+ * number (or "stream") as device name of the call audio, so the audio of a
+ * call always ends up in the session of its call, independent of the order in
+ * which several calls are answered.
+ */
+static struct session *sess_find(bool play, const char *device)
+{
+	const bool stream = !str_cmp(device, "stream");
+	unsigned track = 0;
+	struct pl pl;
+	struct le *le;
+
+	if (!re_regex(device, str_len(device), "^[0-9]+$", &pl))
+		track = pl_u32(&pl);
+
+	for (le = sessionl.head; le; le = le->next) {
+		struct session *sess = le->data;
+
+		if (sess->local || !sess->call)
+			continue;
+
+		if (stream && !sess->stream)
+			continue;
+
+		if (track && sess->track != track)
+			continue;
+
+		if (play ? !sess->run_play : !sess->run_src)
+			return sess;
+	}
+
+	warning("slaudio: no session for device %s (%s)\n", device,
+		play ? "play" : "src");
+
+	return NULL;
+}
+
+
 static int src_alloc(struct ausrc_st **stp, const struct ausrc *as,
 		struct ausrc_prm *prm, const char *device,
 		ausrc_read_h *rh, ausrc_error_h *errh, void *arg)
 {
 	struct ausrc_st *st_src = NULL;
 	struct session *sess = NULL;
-	struct le *le;
 	(void)errh;
-	(void)device;
 	(void)as;
 
 	if (!stp || !prm)
@@ -708,17 +745,7 @@ static int src_alloc(struct ausrc_st **stp, const struct ausrc *as,
 		return ENOTSUP;
 	}
 
-	for (le = sessionl.head; le; le = le->next)
-	{
-		struct session *s = le->data;
-
-		if (!s->run_src && !s->local && s->call)
-		{
-			sess = s;
-			break;
-		}
-	}
-
+	sess = sess_find(false, device);
 	if (!sess)
 		return EINVAL;
 
@@ -759,8 +786,6 @@ static int play_alloc(struct auplay_st **stp, const struct auplay *ap,
 	struct auplay_st *st_play = NULL;
 	struct session *sess = NULL;
 	int32_t *dstmix;
-	struct le *le;
-	(void)device;
 	(void)ap;
 
 	if (!stp || !prm)
@@ -773,17 +798,7 @@ static int play_alloc(struct auplay_st **stp, const struct auplay *ap,
 		return ENOTSUP;
 	}
 
-	for (le = sessionl.head; le; le = le->next)
-	{
-		struct session *s = le->data;
-
-		if (!s->run_play && !s->local && s->call)
-		{
-			sess = s;
-			break;
-		}
-	}
-
+	sess = sess_find(true, device);
 	if (!sess)
 		return EINVAL;
 
