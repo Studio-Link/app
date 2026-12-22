@@ -1,6 +1,6 @@
 vmajor=26; vminor=12; vpatch=0
 vbuild="$(git rev-parse --short HEAD)"
-release="rc1-${vbuild}"
+release="rc2-${vbuild}"
 #release="stable"
 baresip="main"
 re="main"

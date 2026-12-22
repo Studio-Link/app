@@ -12,8 +12,8 @@ $progress-height: 0.5rem;
 $progress-bg: #333333;
 $border-radius: 0.375rem;
 $btn-font-weight: 700;
-$font-family-sans-serif: "Roboto Mono", ui-monospace, Menlo, Consolas, "Liberation Mono", monospace;
-$font-size-base: 0.9375rem; // 15px, small mono text on dark looks blurry
+$font-family-sans-serif: "Inter", system-ui, -apple-system, "Segoe UI", "Liberation Sans", Arial, sans-serif;
+$font-size-base: 0.9375rem; // 15px, small text on dark looks blurry
 // Fonts are bundled and served locally (see vite.config.mjs), no Google Fonts
 $web-font-path: false;
 $container-max-widths: (
@@ -23,14 +23,13 @@ lg: 980px,
 xl: 1140px
 );
 
-@each $weight in 400, 500, 700 {
-	@font-face {
-		font-family: "Roboto Mono";
-		font-style: normal;
-		font-weight: $weight;
-		font-display: block;
-		src: url("/fonts/roboto-mono-#{$weight}.woff2") format("woff2");
-	}
+// Variable font, one file for all weights
+@font-face {
+	font-family: "Inter";
+	font-style: normal;
+	font-weight: 100 900;
+	font-display: block;
+	src: url("/fonts/inter.woff2") format("woff2");
 }
 
 @import 'theme/variables';
@@ -102,6 +101,10 @@ label {
 	.progress-bar {
 		transition: none;
 	}
+}
+
+.sl-num {
+	font-variant-numeric: tabular-nums;
 }
 
 /* Layout ----------------------------------------------------------------- */
@@ -436,8 +439,7 @@ label,
 
 	#record_time {
 		font-size: 0.75rem;
-		font-weight: 400;
-		font-variant-numeric: tabular-nums;
+		font-weight: 600;
 	}
 }
 
@@ -601,5 +603,4 @@ a:hover {
 .netstatus-info td:last-child {
 	text-align: right;
 	color: #fff;
-	font-variant-numeric: tabular-nums;
 }

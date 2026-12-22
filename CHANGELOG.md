@@ -13,6 +13,11 @@
   selected in the audio interface dialog. Larger buffers can help against
   audio dropouts, but add latency. The default is now 20 ms (was 10 ms)
 
+### Changed
+
+- **WebUI** Inter replaces Roboto Mono as font. Counters and statistics use
+  fixed width digits
+
 ### Fixed
 
 - **Standalone** "Open Studio Link" (tray/macOS) opened the stored port
