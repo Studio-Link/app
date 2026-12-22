@@ -161,7 +161,13 @@ int webapp_session_stop_stream(void)
 
 		if (sess->stream) {
 			streaming = false;
-			session_hangup(webapp_get_main_ua(), sess->call);
+			tmr_cancel(&tmr_stream);
+
+			/* no call while reconnecting, ua_hangup() would hang
+			 * up the current call (a guest) instead */
+			if (sess->call)
+				session_hangup(call_get_ua(sess->call),
+					       sess->call);
 			sess->call = NULL;
 
 			return err;

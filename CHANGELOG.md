@@ -33,6 +33,8 @@
 - **Standalone** If several calls were ringing and not answered in order, the
   audio of a call could end up on the track of another call (volume, level
   and recording mixed up, or no recording at all while streaming)
+- **Standalone** Stopping a live stream that was disconnected could hang up a
+  guest
 
 ### Security
 
