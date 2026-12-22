@@ -71,12 +71,15 @@ window.ws_baresip_init = function() {
 						className: "btn-success",
 						callback: function () {
 							if (validateForm(qs("#formeditsip"))) {
-								ws_baresip_delete_sip(sip_account_edit['user'], sip_account_edit['domain']);
+								var old_account = {
+									old_user: sip_account_edit['user'],
+									old_domain: sip_account_edit['domain']
+								};
 								var sip_account_edit_form = serializeForm(qs("#formeditsip"));
 								if (sip_account_edit_form['password'] == "") {
 									delete sip_account_edit_form['password'];
 								}
-								Object.assign(sip_account_edit, sip_account_edit_form);
+								Object.assign(sip_account_edit, sip_account_edit_form, old_account);
 								ws_baresip.send(JSON.stringify(sip_account_edit));
 							} else {
 								return false;

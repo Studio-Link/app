@@ -1,7 +1,7 @@
 <div class="row"> 
 	<div class="col-sm-12"> 
 		<form id="formeditsip"> 
-			<input name="command" type="hidden" value="addsip" />
+			<input name="command" type="hidden" value="editsip" />
 			<div class="mb-3"> 
 				<label for="user">Username</label> 
 					<input id="user" name="user" type="text" autocomplete="username" placeholder="Username" value="{{user}}" class="form-control" required autofocus>
@@ -12,7 +12,7 @@
 			</div>
 			<div class="mb-3"> 
 				<label for="password">Password</label> 
-					<input id="password" name="password" type="password" autocomplete="current-password" class="form-control">
+					<input id="password" name="password" type="password" autocomplete="current-password" placeholder="Leave empty to keep the password" class="form-control">
 			</div>
 		</form> 
 	</div>  

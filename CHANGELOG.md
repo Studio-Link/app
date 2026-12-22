@@ -31,6 +31,14 @@
   returns focus to the control that opened it, and audio interface updates
   no longer reset the focus
 
+### Security
+
+- **WebUI** Other websites could connect to the local web app and read the
+  accounts or control Studio Link. Requests from a foreign host or origin are
+  now rejected
+- **WebUI** SIP passwords are no longer sent to the browser. Leave the
+  password empty when editing an account to keep it
+
 ## [v26.11.1-stable] - 2026-12-03
 
 ### Fixed

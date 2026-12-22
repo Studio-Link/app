@@ -33,7 +33,39 @@ static void sip_delete(struct odict *cmd, const struct odict_entry *e)
 
 	webapp_account_delete(user, domain);
 	warning("delete executed\n");
-	ws_send_json(WS_BARESIP, webapp_accounts_get());
+	webapp_accounts_send();
+}
+
+
+/* Replace an account. The webui does not know the password, so the stored one
+ * is kept if there is no new one */
+static void sip_edit(struct odict *cmd)
+{
+	char user[50] = {0};
+	char domain[70] = {0};
+	const char *pass;
+
+	if (!odict_string(cmd, "old_user") || !odict_string(cmd, "old_domain"))
+		return;
+
+	str_ncpy(user, odict_string(cmd, "old_user"), sizeof(user));
+	str_ncpy(domain, odict_string(cmd, "old_domain"), sizeof(domain));
+
+	/* everything left in cmd is stored as account parameter */
+	odict_entry_del(cmd, "old_user");
+	odict_entry_del(cmd, "old_domain");
+
+	if (!str_isset(odict_string(cmd, "password"))) {
+		odict_entry_del(cmd, "password");
+
+		pass = webapp_account_password(user, domain);
+		if (pass)
+			odict_entry_add(cmd, "password", ODICT_STRING, pass);
+	}
+
+	webapp_account_delete(user, domain);
+	webapp_account_add(cmd);
+	webapp_accounts_send();
 }
 
 
@@ -87,7 +119,10 @@ void webapp_ws_baresip(const struct websock_hdr *hdr,
 	}
 	else if (!str_cmp(odict_entry_str(e), "addsip")) {
 		webapp_account_add(cmd);
-		ws_send_json(WS_BARESIP, webapp_accounts_get());
+		webapp_accounts_send();
+	}
+	else if (!str_cmp(odict_entry_str(e), "editsip")) {
+		sip_edit(cmd);
 	}
 	else if (!str_cmp(odict_entry_str(e), "deletesip")) {
 		sip_delete(cmd, e);
@@ -102,7 +137,7 @@ void webapp_ws_baresip(const struct websock_hdr *hdr,
 			 odict_entry_str(e));
 		webapp_ua_current_set(uag_find_aor(aorfind));
 		webapp_account_current();
-		ws_send_json(WS_BARESIP, webapp_accounts_get());
+		webapp_accounts_send();
 	}
 
 out:

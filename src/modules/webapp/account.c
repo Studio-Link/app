@@ -45,8 +45,96 @@ struct ua* webapp_get_quick_ua(void) {
 	return quick_ua;
 }
 
-const struct odict* webapp_accounts_get(void) {
-	return (const struct odict *)accs;
+
+/* Copy of an account without the password */
+static int account_public_dup(struct odict **dstp, const struct odict *src)
+{
+	struct odict *dst;
+	struct le *le;
+	int err;
+
+	err = odict_alloc(&dst, DICT_BSIZE);
+	if (err)
+		return err;
+
+	for (le = src->lst.head; le && !err; le = le->next) {
+		const struct odict_entry *e = le->data;
+		const char *key = odict_entry_key(e);
+
+		if (!str_cmp(key, "password"))
+			continue;
+
+		if (odict_entry_type(e) == ODICT_STRING)
+			err = odict_entry_add(dst, key, ODICT_STRING,
+					      odict_entry_str(e));
+		else if (odict_entry_type(e) == ODICT_BOOL)
+			err = odict_entry_add(dst, key, ODICT_BOOL,
+					      odict_entry_boolean(e));
+	}
+
+	if (err)
+		mem_deref(dst);
+	else
+		*dstp = dst;
+
+	return err;
+}
+
+
+/**
+ * Send the account list to the webui, passwords are never sent
+ */
+void webapp_accounts_send(void)
+{
+	struct odict *list;
+	struct le *le;
+
+	if (!accs || odict_alloc(&list, DICT_BSIZE))
+		return;
+
+	for (le = accs->lst.head; le; le = le->next) {
+		const struct odict_entry *e = le->data;
+		const struct odict *acc = odict_entry_object(e);
+		struct odict *o;
+
+		if (!acc || account_public_dup(&o, acc))
+			continue;
+
+		odict_entry_add(list, odict_entry_key(e), ODICT_OBJECT, o);
+		mem_deref(o);
+	}
+
+	ws_send_json(WS_BARESIP, list);
+	mem_deref(list);
+}
+
+
+/**
+ * Get the stored password of an account
+ *
+ * @param user   Account user
+ * @param domain Account domain
+ *
+ * @return Password, NULL if not found
+ */
+const char *webapp_account_password(const char *user, const char *domain)
+{
+	struct le *le;
+
+	if (!accs || !user || !domain)
+		return NULL;
+
+	for (le = accs->lst.head; le; le = le->next) {
+		const struct odict *o = odict_entry_object(le->data);
+
+		if (!o || str_cmp(odict_string(o, "user"), user) ||
+		    str_cmp(odict_string(o, "domain"), domain))
+			continue;
+
+		return odict_string(o, "password");
+	}
+
+	return NULL;
 }
 
 static void update(void *arg)

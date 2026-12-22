@@ -32,6 +32,7 @@ static uint16_t http_bound_port = 0;
 struct odict *webapp_calls = NULL;
 static char command[100] = {0};
 static bool auto_answer = false;
+static bool http_loopback = true; /* only reachable from this computer */
 static char provisioning_host[100] = "my.studio.link";
 
 char *webapp_provisioning_host(void)
@@ -146,11 +147,52 @@ static void http_logs_reply(struct http_conn *conn)
 }
 
 
+/*
+ * Browsers let every website connect to 127.0.0.1, so requests are only
+ * accepted from the web app itself:
+ *
+ *  - Host must be an IP address or localhost. A website that points its own
+ *    domain to 127.0.0.1 (DNS rebinding) sends its domain here. Other names
+ *    are only valid if the user made the web app available in the network
+ *    (sl_listen).
+ *  - Origin (always sent by browsers for websockets) must match Host.
+ */
+static bool http_req_allowed(const struct http_msg *msg)
+{
+	const struct http_hdr *host   = http_msg_hdr(msg, HTTP_HDR_HOST);
+	const struct http_hdr *origin = http_msg_xhdr(msg, "Origin");
+	struct pl name, port, ohost;
+	struct sa sa;
+
+	if (!host || uri_decode_hostport(&host->val, &name, &port))
+		return false;
+
+	if (http_loopback && sa_set(&sa, &name, 0) &&
+	    pl_strcasecmp(&name, "localhost"))
+		return false;
+
+	if (!origin)
+		return true;
+
+	if (re_regex(origin->val.p, origin->val.l, "^http[s]*://[^/]+$",
+		     NULL, &ohost))
+		return false;
+
+	return 0 == pl_casecmp(&ohost, &host->val);
+}
+
+
 static void http_req_handler(struct http_conn *conn,
 			     const struct http_msg *msg, void *arg)
 {
 	const struct network *net = baresip_network();
 	(void)arg;
+
+	if (!http_req_allowed(msg)) {
+		warning("webapp: request from foreign host/origin rejected\n");
+		http_ereply(conn, 403, "Forbidden");
+		return;
+	}
 
 	/*
 	 * Dynamic Requests
@@ -158,7 +200,7 @@ static void http_req_handler(struct http_conn *conn,
 
 	if (0 == pl_strcasecmp(&msg->path, "/ws_baresip")) {
 		webapp_ws_handler(conn, WS_BARESIP, msg, webapp_ws_baresip);
-		ws_send_json(WS_BARESIP, webapp_accounts_get());
+		webapp_accounts_send();
 		return;
 	}
 	if (0 == pl_strcasecmp(&msg->path, "/ws_contacts")) {
@@ -383,19 +425,19 @@ static void event_handler(enum bevent_ev ev, struct bevent *event,
 
 		case BEVENT_REGISTER_OK:
 			webapp_account_status(aor, true);
-			ws_send_json(WS_BARESIP, webapp_accounts_get());
+			webapp_accounts_send();
 			break;
 
 		case BEVENT_UNREGISTERING:
 			warning("webapp: unregistering: %s\n", aor);
 			webapp_account_status(aor, false);
-			ws_send_json(WS_BARESIP, webapp_accounts_get());
+			webapp_accounts_send();
 			break;
 
 		case BEVENT_REGISTER_FAIL:
 			warning("webapp: Register Fail: %s\n", aor);
 			webapp_account_status(aor, false);
-			ws_send_json(WS_BARESIP, webapp_accounts_get());
+			webapp_accounts_send();
 			break;
 
 #ifdef SLPLUGIN
@@ -514,6 +556,8 @@ static int http_port(void)
 	err = sa_set_str(&srv, bind, port);
 	if (err)
 		goto out;
+
+	http_loopback = sa_is_loopback(&srv);
 
 	err = http_listen_exclusive(&httpsock, &srv);
 	if (err && port) {
