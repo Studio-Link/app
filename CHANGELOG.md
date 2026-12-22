@@ -38,6 +38,7 @@
   now rejected
 - **WebUI** SIP passwords are no longer sent to the browser. Leave the
   password empty when editing an account to keep it
+- SIP passwords are no longer written to the log file
 
 ## [v26.11.1-stable] - 2026-12-03
 

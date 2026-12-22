@@ -255,7 +255,7 @@ static int sip_register(struct odict *o)
 				"<sip:quick-%s@%s;transport=%s>;"
 				"auth_pass=%s;%s;rtcp_mux=yes",
 				user, domain, transport, password, opt_quick);
-		warning("register quick %s\n", buf);
+		info("webapp/account: register quick-%s@%s\n", user, domain);
 		if (ua_alloc(&ua, buf)) {
 			warning("webapp/account: quick ua_alloc failed\n");
 			return err;
