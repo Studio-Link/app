@@ -70,8 +70,12 @@ void webapp_contact_add(const struct odict *contact)
 void webapp_contact_delete(const char *sip)
 {
 	struct le *le;
+
+	if (!contacts)
+		return;
+
 	for (le = contacts->lst.head; le; le = le->next) {
-		char o_sip[100];
+		char o_sip[100] = {0};
 		const struct odict_entry *o = le->data;
 		const struct odict_entry *e;
 

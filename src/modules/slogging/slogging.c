@@ -20,7 +20,16 @@
 
 
 static FILE *log_fp = NULL;
-static mtx_t *lock = NULL;
+/* Static (never freed): other threads may still be inside log_handler()
+ * while the module is closed, see module_close() */
+static mtx_t lock;
+static once_flag lock_once = ONCE_FLAG_INIT;
+
+
+static void lock_init(void)
+{
+	mtx_init(&lock, mtx_plain);
+}
 
 
 static const char *level_name(uint32_t level)
@@ -51,14 +60,14 @@ static void log_handler(uint32_t level, const char *msg)
 
 	len = strlen(msg);
 
-	mtx_lock(lock);
+	mtx_lock(&lock);
 	if (log_fp) {
 		(void)fprintf(log_fp, "%s %-5s %s%s", ts, level_name(level),
 			      msg,
 			      (len && msg[len - 1] == '\n') ? "" : "\n");
 		(void)fflush(log_fp);
 	}
-	mtx_unlock(lock);
+	mtx_unlock(&lock);
 }
 
 
@@ -128,9 +137,7 @@ static int module_init(void)
 	if (err)
 		return err;
 
-	err = mutex_alloc(&lock);
-	if (err)
-		return err;
+	call_once(&lock_once, lock_init);
 
 #ifdef WIN32
 	/* fs_fopen() uses fopen_s(), which opens without sharing: the
@@ -143,7 +150,6 @@ static int module_init(void)
 #endif
 	if (err) {
 		warning("slogging: open %s failed (%m)\n", file, err);
-		lock = mem_deref(lock);
 		return err;
 	}
 
@@ -165,14 +171,12 @@ static int module_close(void)
 {
 	log_unregister_handler(&lg);
 
-	mtx_lock(lock);
+	mtx_lock(&lock);
 	if (log_fp) {
 		(void)fclose(log_fp);
 		log_fp = NULL;
 	}
-	mtx_unlock(lock);
-
-	lock = mem_deref(lock);
+	mtx_unlock(&lock);
 
 	return 0;
 }

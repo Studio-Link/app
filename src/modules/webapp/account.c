@@ -168,7 +168,10 @@ static int sip_register(struct odict *o)
 				"auth_pass=%s;%s;rtcp_mux=yes",
 				user, domain, transport, password, opt_quick);
 		warning("register quick %s\n", buf);
-		ua_alloc(&ua, buf);
+		if (ua_alloc(&ua, buf)) {
+			warning("webapp/account: quick ua_alloc failed\n");
+			return err;
+		}
 		ua_register(ua);
 		quick_ua = ua;
 	}
@@ -186,8 +189,8 @@ void webapp_account_delete(char *user, char *domain)
 		return;
 
 	for (le = accs->lst.head; le;) {
-		char o_user[50];
-		char o_domain[70];
+		char o_user[50] = {0};
+		char o_domain[70] = {0};
 		char aor[120];
 		const struct odict_entry *o = le->data;
 		const struct odict_entry *e;
@@ -249,6 +252,9 @@ void webapp_account_status(const char *aor, bool status)
 	char domain[50] = {0};
 	char aor_find[100] = {0};
 
+	if (!accs)
+		return;
+
 	for (le = accs->lst.head; le; le = le->next) {
 		eg = le->data;
 		e = odict_lookup(odict_entry_object(eg), "user");
@@ -291,6 +297,9 @@ void webapp_account_current(void)
 	char aor_find[100] = {0};
 	char aor_current[100] = {0};
 	const char *uag = NULL;
+
+	if (!accs)
+		return;
 
 	uag = account_aor(ua_account(webapp_ua_current()));
 	if (!uag)
@@ -351,11 +360,21 @@ static void http_resp_handler(int err, const struct http_msg *msg, void *arg)
 	(void)re_snprintf(message, sizeof(message), "%b",
 			mb->buf, mb->end);
 
-	err = json_decode_odict(&o, DICT_BSIZE, strstr(message, "{"),
-			strstr(message, "}")-strstr(message, "{")+1,
-			MAX_LEVELS);
-	if (err)
-		goto out;
+	{
+		/* first JSON object, '}' must follow the '{' */
+		const char *start = strchr(message, '{');
+		const char *end = start ? strchr(start, '}') : NULL;
+
+		if (!end) {
+			warning("webapp/account: provisioning: no JSON\n");
+			goto out;
+		}
+
+		err = json_decode_odict(&o, DICT_BSIZE, start,
+				(size_t)(end - start) + 1, MAX_LEVELS);
+		if (err)
+			goto out;
+	}
 
 	e = odict_lookup(o, "user");
 	str_ncpy(user, odict_entry_str(e), sizeof(user));

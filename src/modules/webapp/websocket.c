@@ -13,13 +13,28 @@ int webapp_ws_handler(struct http_conn *conn, enum ws_type type,
 		const struct http_msg *msg, websock_recv_h *recvh)
 {
 	struct webapp *webapp;
+	int err;
+
 	webapp = mem_zalloc(sizeof(*webapp), NULL);
-	websock_accept(&webapp->wc_srv, ws, conn, msg,
+	if (!webapp) {
+		http_ereply(conn, 500, "Internal Server Error");
+		return ENOMEM;
+	}
+
+	webapp->ws_type = type;
+
+	err = websock_accept(&webapp->wc_srv, ws, conn, msg,
 			0, recvh,
 			srv_websock_close_handler, webapp);
+	if (err) {
+		/* e.g. no websocket upgrade request */
+		mem_deref(webapp);
+		http_ereply(conn, 400, "Bad Request");
+		return err;
+	}
+
 	list_append(&ws_srv_conns, &webapp->le, webapp);
 	debug("websocket created: %p\n", webapp->wc_srv);
-	webapp->ws_type = type;
 
 	++ws_count;
 	tmr_cancel(&tmr_exit);
@@ -62,6 +77,9 @@ void ws_send_json(enum ws_type type, const struct odict *o)
 {
 	struct re_printf pf;
 	struct mbuf *mbr = mbuf_alloc(4096);
+	if (!mbr)
+		return;
+
 	pf.vph = print_handler;
 	pf.arg = mbr;
 

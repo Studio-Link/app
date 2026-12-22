@@ -40,18 +40,23 @@ void webapp_ws_calls(const struct websock_hdr *hdr,
 	 	webapp_session_chmix(odict_entry_str(key));
 	}
 	else if (!str_cmp(odict_entry_str(e), "volume")) {
+		const char *value;
+
 		e = odict_lookup(cmd, "value");
-		if (!e)
+		value = odict_entry_str(e);
+		if (!value)
 			goto out;
-		webapp_session_volume(odict_entry_str(key),
-				      odict_entry_str(e));
+		webapp_session_volume(odict_entry_str(key), (char *)value);
 	}
 	else if (!str_cmp(odict_entry_str(e), "dtmf")) {
+		const char *tone;
+
 		e = odict_lookup(cmd, "tone");
-		if (!e)
+		tone = odict_entry_str(e);
+		if (!tone || !tone[0])
 			goto out;
 
-		call_send_digit(call, odict_entry_str(e)[0]);
+		call_send_digit(call, tone[0]);
 	}
 
 out:

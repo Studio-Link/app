@@ -15,15 +15,22 @@
 
 static void sip_delete(struct odict *cmd, const struct odict_entry *e)
 {
-	char user[50];
-	char domain[70];
+	char user[50] = {0};
+	char domain[70] = {0};
+	const char *s;
 
 	e = odict_lookup(cmd, "user");
-	if (e)
-		str_ncpy(user, odict_entry_str(e), sizeof(user));
+	s = odict_entry_str(e);
+	if (!s)
+		return;
+	str_ncpy(user, s, sizeof(user));
+
 	e = odict_lookup(cmd, "domain");
-	if (e)
-		str_ncpy(domain, odict_entry_str(e), sizeof(domain));
+	s = odict_entry_str(e);
+	if (!s)
+		return;
+	str_ncpy(domain, s, sizeof(domain));
+
 	webapp_account_delete(user, domain);
 	warning("delete executed\n");
 	ws_send_json(WS_BARESIP, webapp_accounts_get());

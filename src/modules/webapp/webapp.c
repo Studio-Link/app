@@ -188,9 +188,12 @@ static void http_req_handler(struct http_conn *conn,
 		return;
 	}
 	if (0 == pl_strcasecmp(&msg->path, "/status.json")) {
-		char ipv4[15];
+		char ipv4[64] = "";
 		char json[255];
-		sa_ntop(net_laddr_af(net, AF_INET), ipv4, sizeof(ipv4));
+
+		/* buffer stays untouched on error (e.g. no IPv4 address) */
+		if (sa_ntop(net_laddr_af(net, AF_INET), ipv4, sizeof(ipv4)))
+			ipv4[0] = '\0';
 
 		re_snprintf(json, sizeof(json), "[{ \"name\": \"IPv4\", \
 				\"value\": \"%s\", \"label\": \"default\"}]",

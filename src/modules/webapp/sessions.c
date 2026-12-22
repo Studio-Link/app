@@ -5,6 +5,7 @@
 #include <string.h>
 #include "webapp.h"
 #include <stdlib.h>
+#include <math.h>
 
 static struct tmr tmr_stream;
 static struct tmr tmr_buffer_report;
@@ -566,6 +567,15 @@ void webapp_session_volume(char *const sess_id, char *const volume)
 	struct list *tsession;
 	struct session *sess;
 	struct le *le;
+	double vol;
+
+	if (!volume)
+		return;
+
+	/* NaN/inf would make the int16_t conversion undefined */
+	vol = atof(volume);
+	if (!isfinite(vol))
+		return;
 
 	tsession = sl_sessions();
 
@@ -578,7 +588,7 @@ void webapp_session_volume(char *const sess_id, char *const volume)
 		re_snprintf(id, sizeof(id), "%u", sess->track);
 
 		if (!str_cmp(id, sess_id)) {
-			sess->volume = atof(volume);
+			sess->volume = vol;
 			session_to_webapp_calls(sess);
 			ws_send_json(WS_CALLS, webapp_calls);
 

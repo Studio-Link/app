@@ -10,6 +10,7 @@
 #include <string.h>
 #include <re.h>
 #include <rem.h>
+#include <re_atomic.h>
 #include <baresip.h>
 #include <math.h>
 #include <slplugin.h>
@@ -60,7 +61,15 @@ static struct auplay *auplay;
 /* Active sources (one per call), guarded by src_lock (audio thread vs.
  * re thread) */
 static struct list srcl;
-static mtx_t *src_lock;
+static mtx_t src_lock;       /* static, never freed (see effect_close) */
+static once_flag src_lock_once = ONCE_FLAG_INIT;
+static RE_ATOMIC bool src_ready = false;
+
+
+static void src_lock_init(void)
+{
+	mtx_init(&src_lock, mtx_plain);
+}
 
 
 static void sample_move_d16_sS(char *dst, const float *src,
@@ -97,10 +106,11 @@ void effectlive_src(const float *const input0, const float *const input1,
 {
 	struct le *le;
 
-	if (!src_lock)
+	/* the host may call this before init or after close */
+	if (!re_atomic_acq(&src_ready))
 		return;
 
-	mtx_lock(src_lock);
+	mtx_lock(&src_lock);
 
 	for (le = srcl.head; le; le = le->next) {
 		struct ausrc_st *st = le->data;
@@ -117,7 +127,7 @@ void effectlive_src(const float *const input0, const float *const input1,
 		}
 	}
 
-	mtx_unlock(src_lock);
+	mtx_unlock(&src_lock);
 }
 
 
@@ -126,9 +136,9 @@ static void ausrc_destructor(void *arg)
 	struct ausrc_st *st = arg;
 
 	/* wait for a running effectlive_src() */
-	mtx_lock(src_lock);
+	mtx_lock(&src_lock);
 	list_unlink(&st->le);
-	mtx_unlock(src_lock);
+	mtx_unlock(&src_lock);
 
 	mem_deref(st->sampv);
 }
@@ -168,9 +178,9 @@ static int src_alloc(struct ausrc_st **stp, const struct ausrc *as,
 
 	mem_destructor(st, ausrc_destructor);
 
-	mtx_lock(src_lock);
+	mtx_lock(&src_lock);
 	list_append(&srcl, &st->le, st);
-	mtx_unlock(src_lock);
+	mtx_unlock(&src_lock);
 
 	*stp = st;
 
@@ -208,14 +218,15 @@ static int effect_init(void)
 
 	list_init(&srcl);
 
-	err = mutex_alloc(&src_lock);
-	if (err)
-		return err;
+	call_once(&src_lock_once, src_lock_init);
 
 	err  = ausrc_register(&ausrc, baresip_ausrcl(), "effectonair",
 			      src_alloc);
 	err |= auplay_register(&auplay, baresip_auplayl(), "effectonair",
 			       play_alloc);
+
+	if (!err)
+		re_atomic_rls_set(&src_ready, true);
 
 	return err;
 }
@@ -226,8 +237,9 @@ static int effect_close(void)
 	ausrc  = mem_deref(ausrc);
 	auplay = mem_deref(auplay);
 
-	/* all sources are destroyed with their calls before */
-	src_lock = mem_deref(src_lock);
+	/* the mutex is kept: a host audio thread may still be about to
+	 * enter effectlive_src(), it sees src_ready false from now on */
+	re_atomic_rls_set(&src_ready, false);
 
 	return 0;
 }
