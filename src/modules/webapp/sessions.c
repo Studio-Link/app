@@ -636,7 +636,6 @@ void webapp_session_volume(char *const sess_id, char *const volume)
 
 void webapp_sessions_init(void)
 {
-	sl_stats_init();
 	tmr_init(&tmr_stream);
 	tmr_init(&tmr_buffer_report);
 	tmr_start(&tmr_buffer_report, 2000, buffer_report, NULL);
@@ -647,5 +646,4 @@ void webapp_sessions_close(void)
 {
 	tmr_cancel(&tmr_stream);
 	tmr_cancel(&tmr_buffer_report);
-	sl_stats_close();
 }

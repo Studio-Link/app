@@ -13,6 +13,7 @@
 #include "slconf.h"
 #include "slcacert.h"
 #include "slplugin.h"
+#include "slstats.h"
 
 
 enum {
@@ -134,6 +135,8 @@ static int plugin_thread(void *arg)
 	if (uag_tls())
 		(void)sl_cacert_add(uag_tls());
 
+	sl_stats_init();
+
 	err = conf_modules();
 	if (err)
 		goto out;
@@ -165,6 +168,7 @@ static int plugin_thread(void *arg)
 
 	ua_close();
 	module_app_unload();
+	sl_stats_close();
 	conf_close();
 	baresip_close();
 	mod_close();

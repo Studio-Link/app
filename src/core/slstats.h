@@ -62,10 +62,10 @@ struct sl_stats {
 	struct sl_stats_hist hist;
 };
 
-/** Start sampling the active calls, or add a reference if started */
+/** Start sampling the active calls, called once before modules are loaded */
 void sl_stats_init(void);
 
-/** Release a reference, the last one stops the sampling */
+/** Stop sampling, called once after the application modules are unloaded */
 void sl_stats_close(void);
 
 /**
@@ -74,7 +74,7 @@ void sl_stats_close(void);
  * @param call Call object
  *
  * @return Statistics (valid until the next main loop run), NULL if the call
- *         has no audio stream or sampling is not started
+ *         has no audio stream
  */
 const struct sl_stats *sl_stats_get(const struct call *call);
 

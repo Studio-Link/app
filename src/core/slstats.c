@@ -49,7 +49,6 @@ struct entry {
 
 static struct list entryl;
 static struct tmr tmr;
-static unsigned refs;
 
 
 static void entry_destructor(void *arg)
@@ -334,7 +333,7 @@ static struct entry *entry_get(const struct call *call)
 {
 	struct entry *e;
 
-	if (!refs || !audio_strm(call_audio(call)))
+	if (!audio_strm(call_audio(call)))
 		return NULL;
 
 	e = entry_find(call);
@@ -408,9 +407,6 @@ static void sample_handler(void *arg)
 
 void sl_stats_init(void)
 {
-	if (refs++)
-		return;
-
 	list_init(&entryl);
 	tmr_init(&tmr);
 	tmr_start(&tmr, SAMPLE_INTERVAL, sample_handler, NULL);
@@ -419,9 +415,6 @@ void sl_stats_init(void)
 
 void sl_stats_close(void)
 {
-	if (!refs || --refs)
-		return;
-
 	tmr_cancel(&tmr);
 	list_flush(&entryl);
 }

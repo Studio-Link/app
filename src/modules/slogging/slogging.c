@@ -319,7 +319,6 @@ static int module_init(void)
 	info("slogging: Build %H\n", sys_build_get, NULL);
 	info("slogging: Network %H\n", net_debug, baresip_network());
 
-	sl_stats_init();
 	err = bevent_register(event_handler, NULL);
 	if (err)
 		warning("slogging: no call summaries (%m)\n", err);
@@ -331,7 +330,6 @@ static int module_init(void)
 static int module_close(void)
 {
 	bevent_unregister(event_handler);
-	sl_stats_close();
 	log_unregister_handler(&lg);
 
 	mtx_lock(&lock);
