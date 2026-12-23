@@ -405,21 +405,6 @@ static void sample_handler(void *arg)
 }
 
 
-void sl_stats_init(void)
-{
-	list_init(&entryl);
-	tmr_init(&tmr);
-	tmr_start(&tmr, SAMPLE_INTERVAL, sample_handler, NULL);
-}
-
-
-void sl_stats_close(void)
-{
-	tmr_cancel(&tmr);
-	list_flush(&entryl);
-}
-
-
 const struct sl_stats *sl_stats_get(const struct call *call)
 {
 	const struct entry *e = entry_get(call);
@@ -460,4 +445,19 @@ const char *sl_quality_name(enum sl_quality quality)
 		default:
 			return "none";
 	}
+}
+
+
+void sl_stats_init(void)
+{
+	list_init(&entryl);
+	tmr_init(&tmr);
+	tmr_start(&tmr, SAMPLE_INTERVAL, sample_handler, NULL);
+}
+
+
+void sl_stats_close(void)
+{
+	tmr_cancel(&tmr);
+	list_flush(&entryl);
 }
