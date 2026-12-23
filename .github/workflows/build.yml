@@ -56,10 +56,10 @@ jobs:
             os: ubuntu-22.04-arm
             os_name: linux
           - target: macos_x86_64
-            os: macos-26
+            os: macos-15
             os_name: macos
           - target: macos_arm64
-            os: macos-26
+            os: macos-15
             os_name: macos
 
     env:
@@ -102,7 +102,7 @@ jobs:
   # universal StudioLink.app and DAW plugins from the arm64 and x86_64 builds
   macos_universal:
     needs: build
-    runs-on: macos-26
+    runs-on: macos-15
     env:
       BUILD_TARGET: macos_universal
       BUILD_OS: macos
