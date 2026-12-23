@@ -8,15 +8,9 @@ import { qs, on, render, onEnter, dialog, hideDialog, notify, serializeForm, val
 
 var ws_calls_dropdown_open = 0;
 
-/* Sliding window (~10 s at 250 ms reports) for the recent packet loss rate */
-const NETSTATUS_WINDOW = 40;
-/* A better rating is only shown after it held for ~5 s (20 reports),
- * a worse rating is shown immediately */
-const NETSTATUS_HOLD = 20;
-const NETSTATUS_RANK = { "netstatus-good": 0, "netstatus-fair": 1,
-			 "netstatus-bad": 2 };
-var netstatus_history = {};
-var netstatus_shown = {};
+/* Network quality rating (see src/core/slstats.c) */
+const NETSTATUS_TEXT = { none: "no data", good: "good", fair: "fair",
+			 bad: "bad" };
 
 /* Plugin: tracks owned by a plugin instance (from STATS) and tracks with a
  * call (from the calls list), the difference is shown as empty slots.
@@ -46,98 +40,25 @@ function fmt_ms_us(us) {
 	return (us / 1000).toFixed(1) + " ms";
 }
 
-/* Recent loss rate in percent, from jitter buffer counters (received
- * frames vs. frames missing at playout). Frames dropped as too late
- * (late_lost) are already counted in lost, when the buffer played past
- * them, so they must not be added again. */
-function netstatus_loss(t) {
-	let h = netstatus_history[t.track];
-	if (!h || !t.jbuf || !t.active) {
-		h = netstatus_history[t.track] = [];
-		if (!t.jbuf || !t.active)
-			return null;
-	}
-
-	const lost = t.jbuf.lost;
-	/* counters reset (new call) */
-	if (h.length && (t.jbuf.put < h[h.length-1].put ||
-			lost < h[h.length-1].lost))
-		h.length = 0;
-
-	h.push({ put: t.jbuf.put, lost: lost });
-	if (h.length > NETSTATUS_WINDOW)
-		h.shift();
-
-	const put = h[h.length-1].put - h[0].put;
-	const dlost = h[h.length-1].lost - h[0].lost;
-	if (put + dlost <= 0)
-		return null;
-
-	return 100 * dlost / (put + dlost);
-}
-
-function netstatus_quality(t, loss) {
-	/* no RTP received yet */
-	if (!t.active || !t.rx_packets)
-		return { cls: "netstatus-none", text: "no data" };
-
-	/* loss unknown (no jitter buffer stats): rate by RTT/jitter only */
-	if (loss === null)
-		loss = 0;
-
-	const rtt = t.rtt || 0;        /* us */
-	const jit = t.rx_jitter || 0;  /* us */
-
-	if (loss > 5 || rtt > 400000 || jit > 60000)
-		return { cls: "netstatus-bad", text: "bad" };
-	if (loss > 1 || rtt > 200000 || jit > 30000)
-		return { cls: "netstatus-fair", text: "fair" };
-
-	return { cls: "netstatus-good", text: "good" };
-}
-
-function netstatus_smooth(track, q) {
-	let s = netstatus_shown[track];
-
-	if (!s || !(q.cls in NETSTATUS_RANK) ||
-	    !(s.q.cls in NETSTATUS_RANK) ||
-	    NETSTATUS_RANK[q.cls] >= NETSTATUS_RANK[s.q.cls]) {
-		netstatus_shown[track] = { q: q, better: null, count: 0 };
-		return q;
-	}
-
-	/* better than shown: wait until it is stable, then show the worst
-	 * rating seen during the hold time */
-	if (!s.better || NETSTATUS_RANK[q.cls] > NETSTATUS_RANK[s.better.cls])
-		s.better = q;
-
-	if (++s.count >= NETSTATUS_HOLD) {
-		const b = s.better;
-		netstatus_shown[track] = { q: b, better: null, count: 0 };
-		return b;
-	}
-
-	return s.q;
-}
-
 function netstatus_update(t) {
 	const el = qs("#netstatus" + t.track);
 	if (!el)
 		return;
 
-	const loss = netstatus_loss(t);
-	const q = netstatus_smooth(t.track, netstatus_quality(t, loss));
+	/* idle tracks have no rating, loss is missing if unknown */
+	const quality = t.quality ?? "none";
+	const text = NETSTATUS_TEXT[quality];
 
 	const icon = el.querySelector(".netstatus-icon");
 	if (icon) {
 		icon.classList.remove("netstatus-none", "netstatus-good",
 				      "netstatus-fair", "netstatus-bad");
-		icon.classList.add(q.cls);
+		icon.classList.add("netstatus-" + quality);
 	}
 
 	const label = el.querySelector(".netstatus-label");
 	if (label)
-		label.textContent = "Network quality: " + q.text;
+		label.textContent = "Network quality: " + text;
 
 	const set = (key, val) => {
 		const td = el.querySelector('[data-stat="' + key + '"]');
@@ -148,12 +69,12 @@ function netstatus_update(t) {
 	if (!t.active) {
 		el.querySelectorAll("[data-stat]").forEach(
 			(td) => td.textContent = "-");
-		set("quality", q.text);
+		set("quality", text);
 		return;
 	}
 
-	set("quality", q.text + (loss !== null ?
-		" (" + loss.toFixed(1) + " % loss)" : ""));
+	set("quality", text + (t.loss !== undefined ?
+		" (" + t.loss.toFixed(1) + " % loss)" : ""));
 	set("rtt", t.rtt ? fmt_ms_us(t.rtt) : "-");
 	set("bitrate", fmt_kbit(t.rx_bitrate) + " / " +
 		fmt_kbit(t.tx_bitrate));

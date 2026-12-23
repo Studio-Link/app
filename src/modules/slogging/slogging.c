@@ -3,13 +3,15 @@
  *
  * Writes all baresip log messages to <conf_path>/logs/studio-link.0.log.
  * On every start the previous files are rotated and the last SL_LOG_KEEP
- * starts are kept (see sllog.h).
+ * starts are kept (see sllog.h). A summary with statistics is logged for
+ * every closed call.
  *
  * Copyright (C) 2026 studio-link.de
  */
 #include <re.h>
 #include <baresip.h>
 #include <sllog.h>
+#include <slstats.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -74,6 +76,160 @@ static void log_handler(uint32_t level, const char *msg)
 static struct log lg = {
 	.h = log_handler,
 };
+
+
+static double loss_percent(uint32_t expected, int lost)
+{
+	/* the cumulative RTCP value is negative with duplicate packets */
+	if (lost <= 0 || !expected)
+		return 0.0;
+
+	return 100.0 * lost / expected;
+}
+
+
+static int print_call_time(struct re_printf *pf, const uint32_t *sec)
+{
+	return re_hprintf(pf, "%u:%02u:%02u", *sec / 3600, *sec / 60 % 60,
+			  *sec % 60);
+}
+
+
+static void network_summary(const struct sl_stats *st)
+{
+	const struct sl_stats_hist *h = &st->hist;
+	const struct rtcp_stats *rtcp = &st->rtcp;
+
+	if (st->jbuf_valid) {
+		info("call summary:   rx loss: %u of %u (%.2f%%)\n",
+		     h->lost, h->put + h->lost,
+		     loss_percent(h->put + h->lost, (int)h->lost));
+	}
+	if (h->worst_loss > 0) {
+		info("call summary:   rx loss worst 5 s: %.1f%% at %H\n",
+		     h->worst_loss, print_call_time, &h->worst_at);
+	}
+	/* shorter ones are within the sample interval */
+	if (h->gap_max >= 500) {
+		info("call summary:   rx longest gap: %.1f s at %H\n",
+		     h->gap_max / 1000.0, print_call_time, &h->gap_at);
+	}
+
+	/* tx as reported by the peer, empty if it never sent a report */
+	if (rtcp->tx.sent) {
+		info("call summary:   tx loss: %d of %u (%.2f%%)\n",
+		     rtcp->tx.lost, rtcp->tx.sent,
+		     loss_percent(rtcp->tx.sent, rtcp->tx.lost));
+	}
+	if (rtcp->tx.sent || rtcp->rx.sent) {
+		info("call summary:   avg/max/last ms:"
+		     " rx jitter %.1f/%.1f/%.1f, tx jitter %.1f/%.1f/%.1f,"
+		     " rtt %.1f/%.1f/%.1f\n",
+		     sl_stats_avg(&h->rx_jitter) / 1000.0,
+		     h->rx_jitter.max / 1000.0, rtcp->rx.jit / 1000.0,
+		     sl_stats_avg(&h->tx_jitter) / 1000.0,
+		     h->tx_jitter.max / 1000.0, rtcp->tx.jit / 1000.0,
+		     sl_stats_avg(&h->rtt) / 1000.0,
+		     h->rtt.max / 1000.0, rtcp->rtt / 1000.0);
+	}
+
+	if (st->jbuf_valid) {
+		info("call summary:   jitter buffer: delay avg/max/last"
+		     " %.1f/%u/%u ms, %u late, %u late lost,"
+		     " %u out of sequence, %u duplicates, %u overflows,"
+		     " %u flushes\n",
+		     sl_stats_avg(&h->delay), h->delay.max,
+		     st->jbuf.c_delay, h->late, h->late_lost, h->oos,
+		     h->dups, h->overflow, st->jbuf.n_flush);
+	}
+
+	info("call summary:   quality: good %.1f s, fair %.1f s,"
+	     " bad %.1f s\n",
+	     h->quality_ms[SL_QUALITY_GOOD] / 1000.0,
+	     h->quality_ms[SL_QUALITY_FAIR] / 1000.0,
+	     h->quality_ms[SL_QUALITY_BAD] / 1000.0);
+}
+
+
+/* Log a summary of a closed call, the counters are valid until the call is
+ * destroyed (after the event) */
+static void call_summary(const struct call *call, const char *reason)
+{
+	const struct audio *au = call_audio(call);
+	const struct stream *strm = audio_strm(au);
+	/* the rx codec is already reset when the call is closed */
+	const struct aucodec *ac = audio_codec(au, true);
+	const uint32_t dur = call_duration(call);
+	const uint32_t tx_packets = stream_metric_get_tx_n_packets(strm);
+	const uint32_t rx_packets = stream_metric_get_rx_n_packets(strm);
+	const struct sl_stats *st;
+
+	info("call summary: %s %s, id: %s, closed: %s\n",
+	     call_is_outgoing(call) ? "outgoing to" : "incoming from",
+	     call_peeruri(call), call_id(call),
+	     str_isset(reason) ? reason : "normal");
+
+	if (!dur && !tx_packets && !rx_packets) {
+		info("call summary:   no media (not answered or failed)\n");
+		return;
+	}
+
+	info("call summary:   duration: %H, tx codec: %s/%u/%u\n",
+	     fmt_human_time, &dur, ac ? ac->name : "none",
+	     ac ? ac->srate : 0, ac ? ac->ch : 0);
+
+	info("call summary:   tx: %u packets, %u bytes, avg %.1f kbit/s,"
+	     " %u errors\n", tx_packets,
+	     stream_metric_get_tx_n_bytes(strm),
+	     stream_metric_get_tx_avg_bitrate(strm) / 1000.0,
+	     stream_metric_get_tx_n_err(strm));
+
+	st = sl_stats_update(call);
+	if (!st)
+		return;
+
+	/* the counters of the stream are gone after an RTP timeout */
+	info("call summary:   rx: %u packets, %u bytes, avg %.1f kbit/s,"
+	     " %u errors\n", st->rx_packets, st->rx_bytes,
+	     st->rx_avg_bitrate / 1000.0, st->rx_err);
+	network_summary(st);
+}
+
+
+static void event_handler(enum bevent_ev ev, struct bevent *event, void *arg)
+{
+	const struct call *call;
+	const char *reason;
+	struct le *le;
+	(void)arg;
+
+	switch (ev) {
+
+	case BEVENT_CALL_CLOSED:
+		call = bevent_get_call(event);
+		if (!call)
+			break;
+
+		/* baresip reports every local hangup without a reason as
+		 * "Rejected by user", even if the call was established */
+		reason = bevent_get_text(event);
+		if (!str_cmp(reason, "Rejected by user"))
+			reason = "local hangup";
+
+		call_summary(call, reason);
+		break;
+
+	case BEVENT_SHUTDOWN:
+		/* ua_destroy() frees active calls without a closed event */
+		LIST_FOREACH(ua_calls(bevent_get_ua(event)), le) {
+			call_summary(le->data, "Studio Link quit");
+		}
+		break;
+
+	default:
+		break;
+	}
+}
 
 
 static int log_file_path(char *buf, size_t sz, const char *dir,
@@ -163,12 +319,17 @@ static int module_init(void)
 	info("slogging: Build %H\n", sys_build_get, NULL);
 	info("slogging: Network %H\n", net_debug, baresip_network());
 
+	err = bevent_register(event_handler, NULL);
+	if (err)
+		warning("slogging: no call summaries (%m)\n", err);
+
 	return 0;
 }
 
 
 static int module_close(void)
 {
+	bevent_unregister(event_handler);
 	log_unregister_handler(&lg);
 
 	mtx_lock(&lock);

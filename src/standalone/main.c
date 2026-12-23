@@ -14,6 +14,7 @@
 #include <baresip.h>
 #include "slconf.h"
 #include "slcacert.h"
+#include "slstats.h"
 #if defined (WIN32)
 #include "winapp.h"
 #elif defined (SL_MACAPP)
@@ -255,6 +256,8 @@ int main(int argc, char *argv[])
 		warning("main: tray icon failed (%m)\n", err);
 #endif
 
+	sl_stats_init();
+
 	err = conf_modules();
 	if (err)
 		goto out;
@@ -291,6 +294,7 @@ int main(int argc, char *argv[])
 
 	ua_close();
 	module_app_unload();
+	sl_stats_close();
 	conf_close();
 
 	baresip_close();
