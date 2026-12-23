@@ -423,6 +423,10 @@ static void event_handler(enum bevent_ev ev, struct bevent *event,
 			ws_send_json(WS_CALLS, webapp_calls);
 			break;
 
+		case BEVENT_SHUTDOWN:
+			webapp_sessions_shutdown(ua);
+			break;
+
 		case BEVENT_REGISTER_OK:
 			webapp_account_status(aor, true);
 			webapp_accounts_send();

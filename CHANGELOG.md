@@ -12,6 +12,9 @@
 - **Standalone** Buffer size (10, 20 or 40 ms) of the audio interface can be
   selected in the audio interface dialog. Larger buffers can help against
   audio dropouts, but add latency. The default is now 20 ms (was 10 ms)
+- **Misc** A summary of every call is written to the log file (duration, codec,
+  packets, bitrate, packet loss, jitter, round-trip time and jitter buffer),
+  changes of the network quality and dropouts are logged during the call
 
 ### Changed
 

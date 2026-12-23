@@ -2,6 +2,7 @@
 #include <rem.h>
 #include <baresip.h>
 #include <slua.h>
+#include <slstats.h>
 #include <string.h>
 #include "webapp.h"
 #include <stdlib.h>
@@ -253,6 +254,29 @@ int webapp_session_delete(char * const sess_id, struct call *call)
 }
 
 
+/**
+ * Drop the calls of a User-Agent that is destroyed on quit. ua_destroy()
+ * frees them without a closed event, but the main loop (and the reports) can
+ * still run until the SIP stack is closed.
+ *
+ * @param ua User-Agent
+ */
+void webapp_sessions_shutdown(struct ua *ua)
+{
+	struct le *le;
+
+	streaming = false;
+	tmr_cancel(&tmr_stream);
+
+	LIST_FOREACH(sl_sessions(), le) {
+		struct session *sess = le->data;
+
+		if (call_get_ua(sess->call) == ua)
+			sess->call = NULL;
+	}
+}
+
+
 static void session_to_webapp_calls(struct session *sess)
 {
 	char id[64] = {0};
@@ -415,21 +439,17 @@ void webapp_session_play_read(struct session *sess, int16_t *sampv,
 /* Add the network/buffer statistics of one call as object to the array */
 static void buffer_report_track(struct odict *arr, const struct session *sess)
 {
-	const struct rtcp_stats *rtcp;
-	struct jbuf_stat jb;
-	struct stream *strm;
-	struct audio *au;
+	const struct sl_stats *st;
 	struct odict *o;
 	char key[8];
 
 	if (odict_alloc(&o, 16))
 		return;
 
-	au   = sess->call ? call_audio(sess->call) : NULL;
-	strm = au ? audio_strm(au) : NULL;
+	st = sess->call ? sl_stats_get(sess->call) : NULL;
 
 	odict_entry_add(o, "track", ODICT_INT, (int64_t)sess->track);
-	odict_entry_add(o, "active", ODICT_BOOL, strm != NULL);
+	odict_entry_add(o, "active", ODICT_BOOL, st != NULL);
 	odict_entry_add(o, "call", ODICT_BOOL, sess->call != NULL);
 #ifdef SLPLUGIN
 	/* session owned by a plugin instance (DAW track), see
@@ -438,60 +458,60 @@ static void buffer_report_track(struct odict *arr, const struct session *sess)
 	odict_entry_add(o, "ch", ODICT_INT, (int64_t)sess->ch + 1);
 #endif
 
-	if (!strm)
+	if (!st)
 		goto out;
 
 	/* receive audio buffer (aubuf) latency */
 	odict_entry_add(o, "buffer", ODICT_INT,
-			(int64_t)audio_jb_current_value(au));
+			(int64_t)st->buffer);
 
 	/* RTP bitrate [bit/s] and packet counters */
 	odict_entry_add(o, "rx_bitrate", ODICT_INT,
-			(int64_t)stream_metric_get_rx_bitrate(strm));
+			(int64_t)st->rx_bitrate);
 	odict_entry_add(o, "tx_bitrate", ODICT_INT,
-			(int64_t)stream_metric_get_tx_bitrate(strm));
+			(int64_t)st->tx_bitrate);
 	odict_entry_add(o, "rx_packets", ODICT_INT,
-			(int64_t)stream_metric_get_rx_n_packets(strm));
+			(int64_t)st->rx_packets);
 	odict_entry_add(o, "tx_packets", ODICT_INT,
-			(int64_t)stream_metric_get_tx_n_packets(strm));
+			(int64_t)st->tx_packets);
 
 	/* RTCP: jitter [us], lost packets (cumulative), round-trip [us] */
-	rtcp = stream_rtcp_stats(strm);
-	if (rtcp) {
-		odict_entry_add(o, "rx_lost", ODICT_INT,
-				(int64_t)rtcp->rx.lost);
-		odict_entry_add(o, "rx_jitter", ODICT_INT,
-				(int64_t)rtcp->rx.jit);
-		odict_entry_add(o, "tx_lost", ODICT_INT,
-				(int64_t)rtcp->tx.lost);
-		odict_entry_add(o, "tx_jitter", ODICT_INT,
-				(int64_t)rtcp->tx.jit);
-		odict_entry_add(o, "rtt", ODICT_INT, (int64_t)rtcp->rtt);
-	}
+	odict_entry_add(o, "rx_lost", ODICT_INT, (int64_t)st->rtcp.rx.lost);
+	odict_entry_add(o, "rx_jitter", ODICT_INT, (int64_t)st->rtcp.rx.jit);
+	odict_entry_add(o, "tx_lost", ODICT_INT, (int64_t)st->rtcp.tx.lost);
+	odict_entry_add(o, "tx_jitter", ODICT_INT, (int64_t)st->rtcp.tx.jit);
+	odict_entry_add(o, "rtt", ODICT_INT, (int64_t)st->rtcp.rtt);
+
+	/* recent loss [%] and rating */
+	if (st->loss >= 0)
+		odict_entry_add(o, "loss", ODICT_DOUBLE, st->loss);
+	odict_entry_add(o, "quality", ODICT_STRING,
+			sl_quality_name(st->quality));
 
 	/* RTP jitter buffer */
-	if (!stream_jbuf_stats(strm, &jb)) {
+	if (st->jbuf_valid) {
+		const struct jbuf_stat *jb = &st->jbuf;
 		struct odict *oj;
 
 		if (odict_alloc(&oj, 16))
 			goto out;
 
-		odict_entry_add(oj, "delay", ODICT_INT, (int64_t)jb.c_delay);
+		odict_entry_add(oj, "delay", ODICT_INT, (int64_t)jb->c_delay);
 		odict_entry_add(oj, "jitter", ODICT_INT,
-				(int64_t)jb.c_jitter);
-		odict_entry_add(oj, "skew", ODICT_INT, (int64_t)jb.c_skew);
+				(int64_t)jb->c_jitter);
+		odict_entry_add(oj, "skew", ODICT_INT, (int64_t)jb->c_skew);
 		odict_entry_add(oj, "packets", ODICT_INT,
-				(int64_t)jb.c_packets);
-		odict_entry_add(oj, "put", ODICT_INT, (int64_t)jb.n_put);
-		odict_entry_add(oj, "lost", ODICT_INT, (int64_t)jb.n_lost);
-		odict_entry_add(oj, "late", ODICT_INT, (int64_t)jb.n_late);
+				(int64_t)jb->c_packets);
+		odict_entry_add(oj, "put", ODICT_INT, (int64_t)jb->n_put);
+		odict_entry_add(oj, "lost", ODICT_INT, (int64_t)jb->n_lost);
+		odict_entry_add(oj, "late", ODICT_INT, (int64_t)jb->n_late);
 		odict_entry_add(oj, "late_lost", ODICT_INT,
-				(int64_t)jb.n_late_lost);
-		odict_entry_add(oj, "oos", ODICT_INT, (int64_t)jb.n_oos);
-		odict_entry_add(oj, "dups", ODICT_INT, (int64_t)jb.n_dups);
+				(int64_t)jb->n_late_lost);
+		odict_entry_add(oj, "oos", ODICT_INT, (int64_t)jb->n_oos);
+		odict_entry_add(oj, "dups", ODICT_INT, (int64_t)jb->n_dups);
 		odict_entry_add(oj, "overflow", ODICT_INT,
-				(int64_t)jb.n_overflow);
-		odict_entry_add(oj, "flush", ODICT_INT, (int64_t)jb.n_flush);
+				(int64_t)jb->n_overflow);
+		odict_entry_add(oj, "flush", ODICT_INT, (int64_t)jb->n_flush);
 
 		odict_entry_add(o, "jbuf", ODICT_OBJECT, oj);
 		mem_deref(oj);
@@ -616,6 +636,7 @@ void webapp_session_volume(char *const sess_id, char *const volume)
 
 void webapp_sessions_init(void)
 {
+	sl_stats_init();
 	tmr_init(&tmr_stream);
 	tmr_init(&tmr_buffer_report);
 	tmr_start(&tmr_buffer_report, 2000, buffer_report, NULL);
@@ -626,4 +647,5 @@ void webapp_sessions_close(void)
 {
 	tmr_cancel(&tmr_stream);
 	tmr_cancel(&tmr_buffer_report);
+	sl_stats_close();
 }

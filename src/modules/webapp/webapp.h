@@ -92,6 +92,7 @@ struct session {
 void webapp_sessions_init(void);
 void webapp_sessions_close(void);
 int webapp_session_delete(char * const sess_id, struct call *call);
+void webapp_sessions_shutdown(struct ua *ua);
 bool webapp_session_local_hangup(void);
 unsigned webapp_call_update(struct call *call, char *state);
 unsigned webapp_call_update_track(struct call *call, char *state,
